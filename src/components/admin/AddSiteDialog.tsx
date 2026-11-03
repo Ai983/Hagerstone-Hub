@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { toast } from 'sonner'
@@ -42,6 +42,23 @@ function parseLatLng(text: string): { lat: number; lng: number } | null {
 
 const inIndia = (l: { lat: number; lng: number }) => l.lat >= 6 && l.lat <= 37 && l.lng >= 68 && l.lng <= 98
 
+const NOMINATIM = 'https://nominatim.openstreetmap.org'
+type NomRow = { lat: string; lon: string; display_name: string; address?: { postcode?: string } }
+
+// "Road No. 40, Shastri Nagar, Delhi, 110052, India" → address without pincode/country, plus the pincode.
+function splitNomRow(row: NomRow): { address: string; pincode: string } {
+  const pin = (row.address?.postcode ?? '').replace(/\s/g, '')
+  const parts = row.display_name.split(',').map(s => s.trim())
+    .filter(s => s && s !== 'India' && s.replace(/\s/g, '') !== pin)
+  return { address: parts.join(', '), pincode: /^\d{6}$/.test(pin) ? pin : '' }
+}
+
+async function reverseGeocode(lat: number, lng: number, signal?: AbortSignal) {
+  const res = await fetch(`${NOMINATIM}/reverse?format=json&addressdetails=1&zoom=18&lat=${lat}&lon=${lng}`, { signal })
+  const row = (await res.json()) as NomRow & { error?: string }
+  return row?.display_name ? splitNomRow(row) : null
+}
+
 export function AddSiteDialog({ open, onOpenChange, onCreated }: {
   open: boolean
   onOpenChange: (o: boolean) => void
@@ -55,11 +72,48 @@ export function AddSiteDialog({ open, onOpenChange, onCreated }: {
   const [radius, setRadius] = useState<number>(300)
   const [loc, setLoc] = useState<Loc | null>(null)
   const [mapsText, setMapsText] = useState('')
-  const [busy, setBusy] = useState<'gps' | 'search' | null>(null)
+  const [busy, setBusy] = useState<'gps' | 'search' | 'reverse' | null>(null)
+  const [matches, setMatches] = useState<NomRow[]>([])
 
   const reset = () => {
     setName(''); setAddress(''); setPincode(''); setIncharge(''); setContact('')
-    setRadius(300); setLoc(null); setMapsText(''); setBusy(null)
+    setRadius(300); setLoc(null); setMapsText(''); setBusy(null); setMatches([])
+  }
+
+  // Once an exact location is set (GPS or Maps link), fill an empty address/pincode from it.
+  useEffect(() => {
+    if (!loc || loc.provider === 'nominatim') return
+    const ctrl = new AbortController()
+    const t = setTimeout(() => {
+      reverseGeocode(loc.lat, loc.lng, ctrl.signal)
+        .then(r => {
+          if (!r) return
+          setAddress(a => (a.trim() ? a : r.address))
+          setPincode(p => p || r.pincode)
+        })
+        .catch(() => {})
+    }, 600)
+    return () => { clearTimeout(t); ctrl.abort() }
+  }, [loc])
+
+  const fillAddressFromLocation = async () => {
+    if (!loc) return
+    setBusy('reverse')
+    try {
+      const r = await reverseGeocode(loc.lat, loc.lng)
+      if (!r) return toast.error('No address found for this location — type it in')
+      setAddress(r.address)
+      if (r.pincode) setPincode(r.pincode)
+    } catch {
+      toast.error('Address lookup failed — type it in')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const pickMatch = (row: NomRow) => {
+    setLoc({ lat: +row.lat, lng: +row.lon, provider: 'nominatim', label: `Approx: ${row.display_name}` })
+    setMatches([])
   }
 
   const useMyLocation = () => {
@@ -79,15 +133,14 @@ export function AddSiteDialog({ open, onOpenChange, onCreated }: {
     const q = [address, pincode, 'India'].filter(Boolean).join(', ')
     if (!address.trim() && !pincode.trim()) return toast.error('Type the address or pincode first')
     setBusy('search')
+    setMatches([])
     try {
-      // Try full address first, fall back to just the pincode.
+      // Try full address first, fall back to just the pincode. Several hits → let the admin pick.
       for (const query of [q, pincode ? `${pincode}, India` : null].filter(Boolean) as string[]) {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(query)}`)
-        const rows = (await res.json()) as { lat: string; lon: string; display_name: string }[]
-        if (rows[0]) {
-          setLoc({ lat: +rows[0].lat, lng: +rows[0].lon, provider: 'nominatim', label: `Approx: ${rows[0].display_name}` })
-          return
-        }
+        const res = await fetch(`${NOMINATIM}/search?format=json&limit=5&addressdetails=1&countrycodes=in&q=${encodeURIComponent(query)}`)
+        const rows = (await res.json()) as NomRow[]
+        if (rows.length === 1) return pickMatch(rows[0])
+        if (rows.length > 1) return setMatches(rows)
       }
       toast.error('Could not find that address on the map. Paste a Google Maps link instead.')
     } catch {
@@ -185,12 +238,27 @@ export function AddSiteDialog({ open, onOpenChange, onCreated }: {
               <Link2 size={14} className="text-stone-400 shrink-0" />
               <Input value={mapsText} onChange={e => applyMapsText(e.target.value)} className="text-xs" placeholder="…or paste Google Maps link / 28.3226, 77.0579" />
             </div>
+            {matches.length > 0 && (
+              <div className="rounded border border-stone-200 divide-y divide-stone-100">
+                <p className="px-2 py-1 text-xs text-stone-500">Pick the right place:</p>
+                {matches.map((m, i) => (
+                  <button type="button" key={i} onClick={() => pickMatch(m)}
+                    className="block w-full text-left px-2 py-1.5 text-xs text-stone-700 hover:bg-amber-50">
+                    {m.display_name}
+                  </button>
+                ))}
+              </div>
+            )}
             {mapsText && !parseLatLng(mapsText) && (
               <p className="text-xs text-amber-700">Couldn't read coordinates. In Google Maps, long-press the site, then copy the numbers shown (e.g. 28.3226, 77.0579). Short maps.app.goo.gl links don't contain them.</p>
             )}
             {loc && (
               <>
                 <p className="text-xs text-stone-500">{loc.label} — {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}</p>
+                <button type="button" onClick={fillAddressFromLocation} disabled={busy !== null}
+                  className="text-xs text-amber-700 underline disabled:opacity-50">
+                  {busy === 'reverse' ? 'Looking up address…' : 'Fill address & pincode from this location'}
+                </button>
                 {mapSrc && <iframe title="Site map" src={mapSrc} className="w-full h-44 rounded border border-stone-200" loading="lazy" />}
               </>
             )}
