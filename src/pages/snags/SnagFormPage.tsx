@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 // Almost every visitor opens this on a phone from WhatsApp, so it's mobile-first
 // and single-column throughout.
 
-const FN_URL = 'https://tpfvnerrjhqwipyonngf.supabase.co/functions/v1/snag-intake'
+const FN_URL = 'https://api.hagerstone.com/functions/v1/snag-intake'
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
 const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']

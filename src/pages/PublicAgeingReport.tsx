@@ -7,8 +7,8 @@ import type { ImprestAgeing, CpsPrAgeing } from '../components/dashboard/founder
 // founder WhatsApp. Reads ?k=<key> and fetches both datasets from their edge functions
 // (Supabase neuters HTML served to anonymous browsers, so we render on the hub
 // domain and pull JSON). Read-only — no auth, no navigation.
-const IMPREST_FN = 'https://tpfvnerrjhqwipyonngf.supabase.co/functions/v1/imprest-ageing-digest'
-const CPS_PR_FN = 'https://tpfvnerrjhqwipyonngf.supabase.co/functions/v1/cps-pr-ageing-digest'
+const IMPREST_FN = 'https://api.hagerstone.com/functions/v1/imprest-ageing-digest'
+const CPS_PR_FN = 'https://api.hagerstone.com/functions/v1/cps-pr-ageing-digest'
 
 type Tab = 'finance' | 'cps'
 
