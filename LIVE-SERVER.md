@@ -25,8 +25,8 @@ The old Cloud projects are kept as a backup until they are closed (end of Dec 20
    `Accept-Profile: <schema>` for reads and `Content-Profile: <schema>` for writes. Take the key from your own `.env`;
    never commit, print or paste the service-role key.
 4. **Changing the database structure, edge functions, secrets or auth settings** (tables, columns, views, SQL functions,
-   RLS, cron jobs): only the server admin can apply these. Write the change as a file in this repo (SQL in the repo's
-   migrations folder, e.g. `supabase/migrations/<timestamp>_<name>.sql`; functions in `supabase/functions/<name>/`),
+   RLS, cron jobs): only the server admin can apply these. Write the change as a file in this repo (SQL in
+   `supabase/sql/<name>.sql`, because git ignores `supabase/migrations/` in this repo; functions in `supabase/functions/<name>/`),
    commit, push, and ask the server admin to apply it on the live server. It is not live until the admin confirms.
    Logins to the server are never shared.
 5. **New code** reads the address from the env var (`VITE_SUPABASE_URL`, `SUPABASE_URL`, …). Never hardcode
