@@ -56,6 +56,21 @@ set project_code = 'BGRE-T2-GYM-AMENITIES'
 where id = 'e1626feb-3913-4fe5-8663-4ba0e6ce3f68'
   and project_code is null;
 
+-- 23 Dec 2026: renamed so the attendance site picker (HireFlow, hr.sites ordered by name) lists it under "BGRE".
+-- Past punches keep their own site_name; home_site_id links by id. New name also added as a Finance alias.
+update hr.sites
+set name = 'BGRE Pune - Bluegrass Business Park'
+where id = 'e1626feb-3913-4fe5-8663-4ba0e6ce3f68'
+  and name = 'Pune - Bluegrass Business Park';
+
+insert into public.project_aliases (project_id, alias, source)
+select p.id, 'BGRE Pune - Bluegrass Business Park', 'manual'
+from public.projects p
+where p.code = 'BGRE-T2-GYM-AMENITIES'
+  and not exists (
+    select 1 from public.project_aliases a where lower(a.alias) = lower('BGRE Pune - Bluegrass Business Park')
+  );
+
 insert into hr.sites (name, code, project_code, latitude, longitude, radius_meters, active, address, source,
                       geocoded_at, geocode_confidence, geocode_provider)
 select c.name, c.code, c.code, g.lat, g.lng, g.radius, true, c.site_address, 'cps', now(), 'approx', 'nominatim'
