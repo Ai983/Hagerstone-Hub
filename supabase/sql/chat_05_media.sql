@@ -1,0 +1,114 @@
+-- ═════════════════════════════════════════════════════════════════════════════
+-- Hagerstone Chat — 05: photos, videos, documents and voice notes (access rules)
+-- ═════════════════════════════════════════════════════════════════════════════
+-- Apply after chat_02_functions.sql, as role postgres. Safe to re-run.
+-- The bucket and its storage policies are in chat_06_media_storage.sql
+-- (they need the supabase_admin role).
+--
+-- Files live in the private bucket "chat-media" under
+--     <conversation id>/<message id>/<file name>
+-- A file is uploaded first, then the message that lists it is sent
+-- (chat.send_message already refuses a path outside the chat's own folder).
+-- Nothing is ever deleted from the bucket: a message "deleted for everyone"
+-- only stops its files from being opened.
+
+INSERT INTO chat.settings (key, value) VALUES
+  -- Biggest single file, in MB. The storage service itself stops at 50 MB
+  -- (FILE_SIZE_LIMIT in /opt/supabase/docker-compose.yml), so a larger number
+  -- here does nothing until that is raised too.
+  ('max_file_mb', '50'),
+  -- File endings that are never accepted (programs and scripts).
+  ('blocked_file_types', '["exe","msi","bat","cmd","com","scr","pif","apk","jar","js","vbs","ps1","sh","dll","lnk","hta","cpl","reg","app","dmg"]')
+ON CONFLICT (key) DO NOTHING;
+
+-- May the signed-in person open this file?
+--   * they can read the chat it belongs to, and
+--   * the message is not deleted, and
+--   * it is inside the part of the history they are allowed to see
+--     (same window as chat.get_messages: after "show earlier messages = no",
+--     and up to the moment they left).
+-- While the message does not exist yet (the file is still being uploaded),
+-- only current members of the chat can see it.
+CREATE OR REPLACE FUNCTION chat.media_can_read(p_path text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_me uuid := chat.me();
+  v_conv uuid;
+  v_msg uuid;
+  m record;
+  mem chat.members;
+BEGIN
+  IF v_me IS NULL OR p_path IS NULL OR p_path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+$' THEN
+    RETURN false;
+  END IF;
+  v_conv := split_part(p_path, '/', 1)::uuid;
+  v_msg  := split_part(p_path, '/', 2)::uuid;
+
+  IF chat._can_read(v_conv, v_me) THEN
+    SELECT x.conversation_id, x.seq, x.deleted_at INTO m FROM chat.messages x WHERE x.id = v_msg;
+    IF NOT FOUND THEN
+      RETURN chat._is_active_member(v_conv, v_me);    -- being uploaded, not sent yet
+    END IF;
+    IF m.conversation_id = v_conv AND m.deleted_at IS NULL THEN
+      SELECT * INTO mem FROM chat.members WHERE conversation_id = v_conv AND employee_id = v_me;
+      IF NOT FOUND THEN
+        IF chat._is_moderator(v_conv, v_me) THEN RETURN true; END IF;
+      ELSIF m.seq > mem.history_from_seq AND (mem.left_seq IS NULL OR m.seq <= mem.left_seq) THEN
+        RETURN true;
+      END IF;
+    END IF;
+  END IF;
+
+  -- A forwarded message points at the original file. It is readable by anyone
+  -- who can see a (not deleted) message that carries it.
+  RETURN EXISTS (
+    SELECT 1 FROM chat.attachments a
+      JOIN chat.messages fm ON fm.id = a.message_id
+     WHERE a.storage_path = p_path AND a.message_id <> v_msg
+       AND fm.deleted_at IS NULL AND chat._can_see(fm.id, v_me));
+EXCEPTION WHEN others THEN
+  RETURN false;
+END $$;
+
+-- May the signed-in person upload this file?
+--   * chat is switched on, they are a current member and allowed to post,
+--   * the path is <this chat>/<a message id>/<one file name>,
+--   * that message has not been sent yet (nobody can add files to an existing message),
+--   * the file type is not on the blocked list.
+CREATE OR REPLACE FUNCTION chat.media_can_write(p_path text)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_me uuid := chat.me();
+  v_conv uuid;
+  v_msg uuid;
+  v_name text;
+  v_ext text;
+  c chat.conversations;
+BEGIN
+  IF v_me IS NULL OR p_path IS NULL OR p_path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+$' OR p_path LIKE '%..%' THEN
+    RETURN false;
+  END IF;
+  IF chat._setting('mode', '"on"') #>> '{}' <> 'on' THEN RETURN false; END IF;
+  v_conv := split_part(p_path, '/', 1)::uuid;
+  v_msg  := split_part(p_path, '/', 2)::uuid;
+  v_name := split_part(p_path, '/', 3);
+
+  SELECT * INTO c FROM chat.conversations WHERE id = v_conv;
+  IF NOT FOUND OR NOT chat._is_active_member(v_conv, v_me) THEN RETURN false; END IF;
+  IF c.only_admins_post AND NOT chat._can_manage(v_conv, v_me) THEN RETURN false; END IF;
+  IF EXISTS (SELECT 1 FROM chat.messages x WHERE x.id = v_msg) THEN RETURN false; END IF;
+
+  v_ext := lower(substring(v_name FROM '\.([^.]+)$'));
+  IF v_ext IS NOT NULL
+     AND chat._setting('blocked_file_types', '[]') @> to_jsonb(v_ext) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+EXCEPTION WHEN others THEN
+  RETURN false;
+END $$;
+
+REVOKE ALL ON FUNCTION chat.media_can_read(text)  FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION chat.media_can_write(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION chat.media_can_read(text)  TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION chat.media_can_write(text) TO authenticated, service_role;
