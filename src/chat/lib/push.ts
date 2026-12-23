@@ -111,7 +111,9 @@ let started = false
 export function initDevice(): void {
   if (started) return
   started = true
-  head('link', { rel: 'manifest', href: '/manifest.webmanifest' })
+  // use-credentials: a test link protected by a Vercel login serves this file only with the
+  // login cookie; without it the phone cannot offer "Install app" there. No effect on the live Hub.
+  head('link', { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' })
   head('link', { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' })
   head('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' })
   head('meta', { name: 'mobile-web-app-capable', content: 'yes' })
