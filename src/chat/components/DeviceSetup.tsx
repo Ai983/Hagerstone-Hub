@@ -1,0 +1,233 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { BatteryWarning, Bell, BellOff, BellRing, Check, ChevronDown, MapPin, MapPinOff, Smartphone } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
+import { api } from '../lib/api'
+import { enablePush, phoneBrand, promptInstall, useDevice, type PhoneBrand } from '../lib/push'
+import { useChat } from '../lib/store'
+import { LOCATION_ENABLED, allowLocation, useLocationState } from '../../location/tracker'
+import { t } from '../i18n'
+import { Rich } from './bits'
+
+function Row({ icon, title, done, children }: { icon: ReactNode; title: string; done: boolean; children: ReactNode }) {
+  return (
+    <section className="flex gap-3 px-4 py-4 border-b border-[#e9edef]">
+      <div className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center ${done ? 'bg-[#d9fdd3] text-[#008069]' : 'bg-[#f0f2f5] text-[#54656f]'}`}>
+        {done ? <Check size={20} /> : icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-[15px] font-medium text-[#111b21]">{title}</h3>
+        <div className="mt-0.5 text-[13px] leading-5 text-[#667781]">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+function Action({ children, onClick, busy }: { children: ReactNode; onClick: () => void; busy?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="mt-2 rounded-full bg-[#00a884] text-white px-5 h-9 text-sm font-medium disabled:opacity-60"
+    >
+      {children}
+    </button>
+  )
+}
+
+const BATTERY: Record<Exclude<PhoneBrand, null>, { name: string; steps: string[] }> = {
+  xiaomi: {
+    name: 'Xiaomi / Redmi / POCO',
+    steps: ['Settings → Apps → Manage apps → Chrome', 'Battery saver → No restrictions', 'Autostart → On'],
+  },
+  realme: {
+    name: 'realme',
+    steps: ['Settings → Battery → More settings → Optimise battery use', 'Chrome → Don\'t optimise', 'Settings → Apps → Auto launch → Chrome → On'],
+  },
+  oppo: {
+    name: 'OPPO',
+    steps: ['Settings → Battery → More settings → Optimise battery use', 'Chrome → Don\'t optimise', 'Settings → Apps → Auto launch → Chrome → On'],
+  },
+  vivo: {
+    name: 'vivo / iQOO',
+    steps: ['Settings → Battery → Background power consumption management', 'Chrome → Don\'t restrict background power usage', 'Settings → Apps → Autostart → Chrome → On'],
+  },
+  oneplus: {
+    name: 'OnePlus',
+    steps: ['Settings → Battery → Battery optimisation', 'Chrome → Don\'t optimise'],
+  },
+  samsung: {
+    name: 'Samsung',
+    steps: ['Settings → Apps → Chrome → Battery', 'Choose Unrestricted'],
+  },
+}
+
+/**
+ * "Set up this device": install the app, turn on notifications, and what to do
+ * when a phone's battery saver holds notifications back.
+ */
+export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const d = useDevice()
+  const me = useChat((s) => s.me)
+  const vapid = useChat((s) => s.boot?.vapid_public_key ?? null)
+  const [busy, setBusy] = useState(false)
+  const [brand, setBrand] = useState<PhoneBrand>(null)
+  const [showBattery, setShowBattery] = useState(false)
+  const loc = useLocationState()
+
+  useEffect(() => {
+    if (!open || d.platform !== 'android') return
+    let alive = true
+    void phoneBrand().then((b) => { if (alive) setBrand(b) })
+    return () => { alive = false }
+  }, [open, d.platform])
+
+  const turnOn = async () => {
+    if (!me) return
+    setBusy(true)
+    const result = await enablePush(me, vapid)
+    setBusy(false)
+    if (result === 'on') toast.success(t('Notifications are on for this device'))
+    else if (result === 'blocked') toast.error(t('Notifications are blocked in this browser. See the steps below.'))
+    else if (result === 'failed') toast.error(t('Could not turn on notifications. Check your internet and try again.'))
+  }
+
+  const test = async () => {
+    setBusy(true)
+    try {
+      const devices = await api.pushTest()
+      if (devices > 0) toast.success(t('Test sent. It should arrive in a few seconds.'))
+      else toast.error(t('This device is not registered yet. Tap "Turn on" first.'))
+    } catch (e) {
+      toast.error(t((e as Error).message))
+    }
+    setBusy(false)
+  }
+
+  const notificationsOn = d.permission === 'granted' && d.subscribed
+  const brands = brand ? [brand] : (Object.keys(BATTERY) as Exclude<PhoneBrand, null>[])
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="bg-[#008069] text-white px-4 py-3 shrink-0">
+          <DialogTitle className="text-[17px] font-medium text-white">{t('Set up this device')}</DialogTitle>
+          <DialogDescription className="text-xs text-white/80">{t('So you never miss a message')}</DialogDescription>
+        </div>
+
+        <div className="overflow-y-auto">
+          <Row icon={<Smartphone size={20} />} title={t('App on your home screen')} done={d.installed}>
+            {d.installed ? (
+              <p>{t('Installed. You are using the app.')}</p>
+            ) : d.canInstall ? (
+              <>
+                <p>{t('Opens like a normal app, with its own icon and an unread count.')}</p>
+                <Action onClick={() => void promptInstall()}>{t('Install app')}</Action>
+              </>
+            ) : d.platform === 'ios' ? (
+              <ol className="list-decimal pl-4 space-y-0.5">
+                <li><Rich text="Tap the **Share** button (the square with an arrow) in Safari." /></li>
+                <li><Rich text="Choose **Add to Home Screen**, then **Add**." /></li>
+                <li><Rich text="Open **Hagerstone** from your home screen and come back to this page." /></li>
+              </ol>
+            ) : d.platform === 'android' ? (
+              <p><Rich text="Open the browser menu (**⋮**) and choose **Add to Home screen** or **Install app**." /></p>
+            ) : (
+              <p>{t('Optional on a computer. In Chrome or Edge, use the install icon at the right end of the address bar.')}</p>
+            )}
+          </Row>
+
+          <Row icon={d.permission === 'denied' ? <BellOff size={20} /> : <Bell size={20} />} title={t('Notifications')} done={notificationsOn}>
+            {!vapid ? (
+              <p>{t('Not available yet.')}</p>
+            ) : d.needsInstall ? (
+              <p>{t('On iPhone and iPad, notifications work only in the home screen app. Do the step above first, then open the app and return here.')}</p>
+            ) : !d.supported ? (
+              <p>{t('This browser cannot show notifications. Please use Chrome.')}</p>
+            ) : d.permission === 'denied' ? (
+              <>
+                <p>{t('Notifications are blocked for the Hub on this device. To allow them:')}</p>
+                <ol className="list-decimal pl-4 mt-1 space-y-0.5">
+                  {d.installed && d.platform === 'android' ? (
+                    <li>{t('Phone Settings → Apps → Hagerstone → Notifications → Allow.')}</li>
+                  ) : (
+                    <li>{t('Tap the icon to the left of the address (lock or sliders) → Notifications → Allow.')}</li>
+                  )}
+                  <li>{t('Reload this page.')}</li>
+                </ol>
+              </>
+            ) : notificationsOn ? (
+              <>
+                <p>{t('On for this device. Muted chats stay quiet unless you are mentioned.')}</p>
+                <Action onClick={() => void test()} busy={busy}>{t('Send me a test')}</Action>
+              </>
+            ) : (
+              <>
+                <p>{t('Get a notification for new messages, even when the Hub is closed.')}</p>
+                <Action onClick={() => void turnOn()} busy={busy}><span className="inline-flex items-center gap-1.5"><BellRing size={15} /> {t('Turn on')}</span></Action>
+              </>
+            )}
+          </Row>
+
+          {LOCATION_ENABLED && loc.phase !== 'idle' && loc.phase !== 'off' && (
+            <Row icon={loc.phase === 'denied' ? <MapPinOff size={20} /> : <MapPin size={20} />} title={t('Location')} done={loc.phase === 'on' && !!loc.lastSentAt}>
+              {loc.phase === 'on' ? (
+                <p>{loc.lastSentAt ? `${t('On while the Hub is open')}${loc.site ? ` · ${loc.site === 'Outside' ? t('not at a company site') : loc.site}` : ''}` : t('Finding your location…')}</p>
+              ) : loc.phase === 'denied' ? (
+                <>
+                  <p>{t('Location is blocked for the Hub on this device. To allow it:')}</p>
+                  <ol className="list-decimal pl-4 mt-1 space-y-0.5">
+                    <li>{t('Tap the icon to the left of the address (lock or sliders) → Location → Allow.')}</li>
+                    <li>{t('Check that the phone\'s own Location switch is on.')}</li>
+                    <li>{t('Reload this page.')}</li>
+                  </ol>
+                </>
+              ) : loc.phase === 'unsupported' ? (
+                <p>{t('This browser cannot share location. Please use Chrome.')}</p>
+              ) : (
+                <>
+                  <p>{t('The Hub shares your location with the company while it is open on your screen.')}</p>
+                  <Action onClick={() => void allowLocation()}>{t('Allow location')}</Action>
+                </>
+              )}
+            </Row>
+          )}
+
+          {d.platform === 'android' && (
+            <section className="px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setShowBattery((v) => !v)}
+                aria-expanded={showBattery}
+                className="w-full flex items-center gap-3 text-left"
+              >
+                <span className="h-10 w-10 shrink-0 rounded-full bg-[#f0f2f5] text-[#54656f] flex items-center justify-center"><BatteryWarning size={20} /></span>
+                <span className="flex-1 text-[15px] font-medium text-[#111b21]">{t('Notifications come late or not at all?')}</span>
+                <ChevronDown size={18} className={`text-[#54656f] transition-transform ${showBattery ? 'rotate-180' : ''}`} />
+              </button>
+              {showBattery && (
+                <div className="pl-[52px] pt-2 text-[13px] leading-5 text-[#667781]">
+                  <p>{t('Many phones stop apps in the background to save battery. Notifications come through Chrome, so allow Chrome to run in the background:')}</p>
+                  {brands.map((b) => (
+                    <div key={b} className="mt-2">
+                      <p className="font-medium text-[#111b21]">{BATTERY[b].name}</p>
+                      <ol className="list-decimal pl-4">
+                        {BATTERY[b].steps.map((s) => <li key={s}>{s}</li>)}
+                      </ol>
+                    </div>
+                  ))}
+                  <p className="mt-2">{t('Menu names differ a little between models. Then send yourself a test above.')}</p>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+
+        <div className="px-4 py-3 border-t border-[#e9edef] flex justify-end shrink-0">
+          <button type="button" onClick={onClose} className="rounded-full px-5 h-9 text-sm font-medium text-[#008069] hover:bg-[#f0f2f5]">{t('Done')}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

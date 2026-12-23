@@ -109,6 +109,11 @@ function start() {
 
     currentUserId = uid
     if (uid) {
+      // A sign-in while this store already said "anon" (signed out earlier in this tab, or the
+      // store was started on the login page): show "Loading" until the profile arrives.
+      // Leaving "anon" in place made ProtectedRoute send the freshly signed-in user straight
+      // back to /login, so the first sign-in appeared to do nothing.
+      if (snapshot.status === 'anon') emit({ loading: true, status: 'loading' })
       setTimeout(() => loadEmployee(uid), 0)
     } else if (event === 'SIGNED_OUT') {
       emit({ employee: null, loading: false, status: 'anon' })
@@ -118,6 +123,14 @@ function start() {
 
 export function refreshAuth() {
   if (currentUserId) loadEmployee(currentUserId)
+}
+
+const beforeSignOut = new Set<() => Promise<void> | void>()
+
+/** Run something just before the person is signed out. Returns the function that removes it again. */
+export function onBeforeSignOut(fn: () => Promise<void> | void): () => void {
+  beforeSignOut.add(fn)
+  return () => { beforeSignOut.delete(fn) }
 }
 
 export function useAuth(): AuthState {
@@ -131,6 +144,12 @@ export function useAuth(): AuthState {
   }, [])
 
   async function signOut() {
+    // Things that need the login to still be valid (chat takes this device off the
+    // person's notification list). Never allowed to hold up signing out.
+    await Promise.race([
+      Promise.allSettled([...beforeSignOut].map((fn) => fn())),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ])
     currentUserId = null
     emit({ employee: null, loading: false, status: 'anon' })
     await supabase.auth.signOut()

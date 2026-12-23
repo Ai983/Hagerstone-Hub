@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
@@ -26,6 +27,11 @@ import { PublicAgeingReport } from './pages/PublicAgeingReport'
 import { SnagRoute } from './components/SnagRoute'
 import { SnagsPage } from './pages/snags/SnagsPage'
 import { SnagFormPage } from './pages/snags/SnagFormPage'
+import { ChatRuntime } from './chat/ChatRuntime'
+import { LocationRuntime } from './location/LocationRuntime'
+
+// Loaded only when someone opens /chat, so the rest of the Hub does not get heavier.
+const ChatPage = lazy(() => import('./chat/ChatPage'))
 
 const queryClient = new QueryClient()
 
@@ -34,6 +40,9 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Toaster position="top-right" richColors />
+        {/* Keeps the chat connection and unread count alive on every Hub page. */}
+        <ChatRuntime />
+        <LocationRuntime />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
 
@@ -130,6 +139,14 @@ export default function App() {
             <SnagRoute>
               <SnagsPage />
             </SnagRoute>
+          } />
+
+          <Route path="/chat/:id?" element={
+            <ProtectedRoute>
+              <Suspense fallback={<div className="h-[100dvh] bg-[#f0f2f5]" />}>
+                <ChatPage />
+              </Suspense>
+            </ProtectedRoute>
           } />
 
           <Route path="/employee/:id" element={

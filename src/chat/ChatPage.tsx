@@ -1,0 +1,121 @@
+import { useCallback, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Lock, MessageSquareText } from 'lucide-react'
+import { CHAT_ENABLED } from './config'
+import { AdminPanel } from './components/AdminPanel'
+import { Spinner } from './components/bits'
+import { ChatList } from './components/ChatList'
+import { ConversationView } from './components/ConversationView'
+import { DeviceSetup } from './components/DeviceSetup'
+import { InfoPanel } from './components/InfoPanel'
+import { NewChat } from './components/NewChat'
+import { StarredDialog } from './components/StarredDialog'
+import { Welcome } from './components/Welcome'
+import { useLang } from './i18n'
+import { useIsMobile } from './lib/hooks'
+import { retryStart, useChat } from './lib/store'
+import { t } from './i18n'
+
+/**
+ * /chat and /chat/:id.
+ * Computer: chat list on the left, the open chat on the right, details as a third column.
+ * Phone: one screen at a time, and the phone's back button goes from a chat to the list.
+ */
+export default function ChatPage() {
+  const { id } = useParams<{ id?: string }>()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const mobile = useIsMobile()
+  const status = useChat((s) => s.status)
+  const error = useChat((s) => s.error)
+  const noticeDue = useChat((s) => !!s.boot && !s.boot.profile?.notice_accepted_at)
+  const [newOpen, setNewOpen] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [starredOpen, setStarredOpen] = useState(false)
+  // every chat screen is drawn again when the language is changed
+  const lang = useLang()
+  const [infoFor, setInfoFor] = useState<string | null>(null)
+
+  const open = useCallback((conversationId: string) => {
+    setInfoFor(null)
+    // From the list this adds a history entry, so "back" returns to the list.
+    // Switching between chats replaces it, so "back" never walks through every chat opened.
+    navigate(`/chat/${conversationId}`, { replace: !!id, state: { fromList: true } })
+  }, [navigate, id])
+
+  const back = useCallback(() => {
+    setInfoFor(null)
+    if ((location.state as { fromList?: boolean } | null)?.fromList) navigate(-1)
+    else navigate('/chat', { replace: true })
+  }, [navigate, location.state])
+
+  if (!CHAT_ENABLED) return <Navigate to="/dashboard" replace />
+
+  if (status === 'idle' || status === 'loading') {
+    return <div className="h-[100dvh] flex items-center justify-center bg-[#f0f2f5]"><Spinner /></div>
+  }
+  if (status === 'error') {
+    return (
+      <div className="h-[100dvh] flex flex-col items-center justify-center gap-3 bg-[#f0f2f5] p-6 text-center">
+        <p className="text-[#111b21] font-medium">{t('Chat could not load')}</p>
+        <p className="text-sm text-[#667781] max-w-xs">{error ?? t('Check your internet connection.')}</p>
+        <button type="button" onClick={retryStart} className="rounded-full bg-[#00a884] text-white px-6 h-10 text-sm font-medium">{t('Try again')}</button>
+        <button type="button" onClick={() => navigate('/dashboard')} className="text-sm text-[#54656f]">{t('Back to Hub')}</button>
+      </div>
+    )
+  }
+
+  const showInfo = !!id && infoFor === id
+  const list = (
+    <ChatList
+      activeId={id ?? null}
+      onOpen={open}
+      onNewChat={() => setNewOpen(true)}
+      onAdmin={() => setAdminOpen(true)}
+      onHome={() => navigate('/dashboard')}
+      onSetup={() => setSetupOpen(true)}
+      onStarred={() => setStarredOpen(true)}
+    />
+  )
+  const info = showInfo ? <InfoPanel id={id} onClose={() => setInfoFor(null)} onOpenChat={open} /> : null
+  const chat = id ? <ConversationView key={id} id={id} onBack={back} onInfo={() => setInfoFor(id)} /> : null
+
+  return (
+    <div key={lang} lang={lang} className="h-[100dvh] w-full overflow-hidden bg-[#d1d7db] text-[#111b21]">
+      {mobile ? (
+        <div className="h-full">{id ? (info ?? chat) : list}</div>
+      ) : (
+        <div className="h-full flex mx-auto max-w-[1600px] bg-white shadow-sm">
+          <div className="w-[30%] min-w-[320px] max-w-[440px] border-r border-[#e9edef]">{list}</div>
+          <div className="flex-1 min-w-0">
+            {chat ?? (
+              <div className="h-full flex flex-col items-center justify-center gap-4 bg-[#f0f2f5] text-center px-8">
+                <MessageSquareText size={72} strokeWidth={1} className="text-[#8696a0]" />
+                <h2 className="text-[28px] font-light text-[#41525d]">{t('Hagerstone Chat')}</h2>
+                <p className="text-sm text-[#667781] max-w-sm">{t('Send and receive messages with your colleagues. Choose a chat on the left, or start a new one.')}</p>
+                <p className="flex items-center gap-1.5 text-xs text-[#8696a0] mt-6"><Lock size={12} /> {t('Messages stay on the company\'s own server.')}</p>
+              </div>
+            )}
+          </div>
+          {info && <div className="w-[30%] min-w-[320px] max-w-[420px] border-l border-[#e9edef]">{info}</div>}
+        </div>
+      )}
+
+      <NewChat open={newOpen} onClose={() => setNewOpen(false)} onOpened={open} />
+      <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onOpenChat={open} />
+      <DeviceSetup open={setupOpen} onClose={() => setSetupOpen(false)} />
+      {starredOpen && (
+        <StarredDialog
+          onClose={() => setStarredOpen(false)}
+          onOpen={(conversationId, messageId) => {
+            setStarredOpen(false)
+            setInfoFor(null)
+            navigate(`/chat/${conversationId}`, { replace: !!id, state: { fromList: true, jump: messageId } })
+          }}
+        />
+      )}
+      {noticeDue && <Welcome />}
+    </div>
+  )
+}

@@ -3,7 +3,7 @@ import { useModules } from '../hooks/useModules'
 import { MODULE_REGISTRY } from '../config/modules'
 import { ModuleCard } from '../components/ModuleCard'
 import { Button } from '../components/ui/button'
-import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench } from 'lucide-react'
+import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle } from 'lucide-react'
 import { canViewFounderSpend } from '../config/founderSpend'
 import { canViewSnags } from '../lib/snags'
 import { isLeadership } from '../components/LeadershipRoute'
@@ -15,12 +15,16 @@ import { getPlacement } from '../lib/gamification'
 import { useDelegationPulse } from '../lib/delegation-scores'
 import { FounderAvatar } from '../components/FounderAvatar'
 import { DELEGATION_ROLES } from '../config/roles'
+import { CHAT_ENABLED } from '../chat/config'
+import { totalUnread, useChat } from '../chat/lib/store'
 
 export function DashboardPage() {
   const { employee, isAdmin, signOut } = useAuth()
   useDelegationPulse() // single realtime subscription for all delegation hooks on this page
   const { accessibleModules, loading } = useModules(employee?.id ?? null)
   const navigate = useNavigate()
+
+  const chatUnread = useChat(totalUnread)
 
   const placement = getPlacement(employee?.role)
 
@@ -40,8 +44,9 @@ export function DashboardPage() {
   // is_del_super() in the DB — founders and admins are delegation authorities
   // by role, so gating on the del_super flag alone hid the board from Dhruv.
   const isEmpBoard = !!employee?.del_super || role === 'founder' || isAdmin
-  const navActions = [
-    { key: 'points',    label: 'My Points',    Icon: BarChart2,      show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-points') },
+  const navActions: { key: string; label: string; Icon: typeof Settings; show: boolean; onClick: () => void; badge?: number }[] = [
+    { key: 'chat',      label: 'Chat',         Icon: MessageCircle,  show: CHAT_ENABLED, onClick: () => navigate('/chat'), badge: chatUnread },
+    { key: 'points',   label: 'My Points',    Icon: BarChart2,      show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-points') },
     { key: 'myday',     label: 'Mera Din',     Icon: Sun,            show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-day') },
     { key: 'verify',    label: 'Verify',       Icon: ClipboardList,  show: !!employee?.is_head || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/verify') },
     { key: 'leaderboard', label: 'Leaderboard', Icon: Trophy,        show: isLeadership(employee), onClick: () => navigate('/leaderboard') },
@@ -110,6 +115,11 @@ export function DashboardPage() {
                 >
                   <a.Icon size={13} className="mr-1.5" />
                   {a.label}
+                  {!!a.badge && (
+                    <span className="ml-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-white text-[10px] font-semibold flex items-center justify-center" aria-label={`${a.badge} unread`}>
+                      {a.badge > 99 ? '99+' : a.badge}
+                    </span>
+                  )}
                 </Button>
               </motion.div>
             ))}
@@ -239,8 +249,13 @@ export function DashboardPage() {
               <button
                 key={a.key}
                 onClick={a.onClick}
-                className="flex flex-col items-center justify-center gap-0.5 px-3 py-1 min-w-[68px] rounded-lg text-stone-600 hover:bg-amber-50 active:bg-amber-100 shrink-0"
+                className="relative flex flex-col items-center justify-center gap-0.5 px-3 py-1 min-w-[68px] rounded-lg text-stone-600 hover:bg-amber-50 active:bg-amber-100 shrink-0"
               >
+                {!!a.badge && (
+                  <span className="absolute top-0 right-3 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-white text-[9px] font-semibold flex items-center justify-center" aria-label={`${a.badge} unread`}>
+                    {a.badge > 99 ? '99+' : a.badge}
+                  </span>
+                )}
                 <a.Icon size={18} className="text-amber-700" />
                 <span className="text-[10px] leading-none whitespace-nowrap">{a.label}</span>
               </button>
