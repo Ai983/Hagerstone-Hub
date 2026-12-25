@@ -8,7 +8,7 @@ export const MODULE_REGISTRY: ModuleConfig[] = [
     url: 'https://hr-hiring-automation.vercel.app/attend.html',
     color: 'bg-orange-50',
     borderColor: 'border-orange-400',
-    icon: '🕐',
+    icon: '⏰',
     sso: true,
   },
   {
