@@ -45,7 +45,7 @@ type FormData = z.infer<typeof schema>
 // 'none' = no access (Radix Select disallows empty value); mapped to null on save.
 const FINANCE_ROLE_OPTS: [string, string][] = [
   ['none', 'No access'], ['employee', 'Employee'], ['approver_s1', 'S1 approver'], ['approver_s2', 'S2 approver'],
-  ['finance', 'Finance'], ['manager', 'Manager'], ['head', 'Head'], ['founder', 'Founder'], ['admin', 'Admin (all stages)'],
+  ['finance', 'Finance'], ['manager', 'Manager'], ['head', 'Head'], ['founder', 'Founder'],
 ]
 const CPS_ROLE_OPTS: [string, string][] = [
   ['none', 'No access'], ['requestor', 'Requestor'], ['procurement_head', 'Procurement Head'], ['management', 'Management'],
