@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { BellOff, Camera, Check, LogOut, MessageSquare, Pencil, ShieldCheck, UserMinus, UserPlus, X } from 'lucide-react'
+import { BellOff, Camera, Check, ChevronRight, Images, LogOut, MessageSquare, Pencil, ShieldCheck, UserMinus, UserPlus, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -13,6 +13,7 @@ import { conversationTitle, lastSeenText, personName } from '../lib/format'
 import { useGroupMembers, useNow } from '../lib/hooks'
 import { setChatPrefs, setGroupPhoto, startDm, useChat } from '../lib/store'
 import { Avatar, ConversationAvatar, IconButton, Spinner } from './bits'
+import { MediaGallery } from './MediaGallery'
 import { PeoplePicker } from './PeoplePicker'
 import { t } from '../i18n'
 
@@ -41,6 +42,7 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
   const [askHistory, setAskHistory] = useState(false)
   const [busy, setBusy] = useState(false)
   const pickPhoto = useRef<HTMLInputElement>(null)
+  const [gallery, setGallery] = useState(false)
   const now = useNow()
 
   if (!conv) return null
@@ -72,6 +74,8 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
   }
 
   const row = 'w-full flex items-center gap-4 px-6 py-3.5 text-[15px] text-left hover:bg-[#f5f6f6] disabled:opacity-50'
+
+  if (gallery) return <MediaGallery id={id} onClose={() => setGallery(false)} />
 
   return (
     <div className="h-full flex flex-col bg-[#f0f2f5]">
@@ -156,6 +160,14 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
             <p className="text-[15px] text-[#111b21] whitespace-pre-wrap break-words">{conv.description ?? other?.about}</p>
           </section>
         )}
+
+        <section className="bg-white mb-2.5">
+          <button type="button" className={row} onClick={() => setGallery(true)}>
+            <Images size={20} className="text-[#54656f]" />
+            <span className="flex-1">{t('Media, links and docs')}</span>
+            <ChevronRight size={18} className="text-[#8696a0]" />
+          </button>
+        </section>
 
         {conv.is_member && (
           <section className="bg-white mb-2.5">

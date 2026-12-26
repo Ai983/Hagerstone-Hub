@@ -10,6 +10,20 @@ import { forgetPush, initDevice, setBadge } from './lib/push'
 import { watchForNewVersion } from './lib/version'
 import { getChatState, onIncomingMessage, startChat, stopChat, totalUnread, useChat } from './lib/store'
 
+// A tap on a notification is passed on by the worker as a message to the open Hub page. It can
+// arrive in the first moment after the page loads, before the server has said whether this person
+// has chat (see access.ts), so it is kept here until the chat runtime below is ready to act on it.
+let tappedChat: string | null = null
+let showTapped: ((url: string) => void) | null = null
+if (CHAT_ENABLED && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { type?: string; url?: string } | null
+    if (d?.type !== 'chat:open' || typeof d.url !== 'string' || !d.url.startsWith('/chat')) return
+    if (showTapped) showTapped(d.url)
+    else tappedChat = d.url
+  })
+}
+
 /**
  * Mounted once for the whole Hub (see App.tsx). Keeps the chat connection open
  * on every page so the unread count and new-message pop-ups work everywhere,
@@ -97,13 +111,12 @@ function Runtime() {
 
   // Tapping a notification while the Hub is already open: the worker tells us which chat to show.
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return
-    const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: string } | null
-      if (d?.type === 'chat:open' && typeof d.url === 'string' && d.url.startsWith('/chat')) navigate(d.url)
+    showTapped = (url) => navigate(url)
+    if (tappedChat) {
+      navigate(tappedChat) // tapped while the page was still starting
+      tappedChat = null
     }
-    navigator.serviceWorker.addEventListener('message', onMessage)
-    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+    return () => { showTapped = null }
   }, [navigate])
 
   // Signing out takes this device off the person's notification list first.

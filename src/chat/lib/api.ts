@@ -56,6 +56,10 @@ export const api = {
       p_limit: opts.limit ?? 50,
     }),
 
+  /** photos + videos, documents + voice notes, or messages with a link; newest first */
+  listMedia: (id: string, kind: 'media' | 'docs' | 'links', before?: number) =>
+    rpc<Message[]>('list_media', { p_conversation: id, p_kind: kind, p_before_seq: before ?? null, p_limit: 60 }),
+
   sendMessage: (item: OutboxItem) =>
     rpc<Message>('send_message', {
       p_id: item.id,

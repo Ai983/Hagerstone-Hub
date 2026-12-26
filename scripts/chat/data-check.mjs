@@ -260,6 +260,9 @@ try {
   }
 } finally {
   await setLimit(limitWas)
+  // leave nothing unread behind: both people have "read" the test chat
+  await rpc(t1, 'mark_read', { p_conversation: dm })
+  await rpc(t2, 'mark_read', { p_conversation: dm })
 }
 const limitNow = (await (await fetch(`${base}/rest/v1/settings?key=eq.${limitKey}&select=value`, { headers: svcHeaders })).json())[0]?.value
 ok('the send limit is back to what it was', JSON.stringify(limitNow) === JSON.stringify(limitWas), String(limitNow))

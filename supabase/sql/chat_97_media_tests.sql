@@ -168,6 +168,52 @@ DO $$ BEGIN
   PERFORM pg_temp.expect(NOT chat.media_can_write(current_setting('t.g') || '/' || gen_random_uuid() || '/x.jpg'), 'removed from the group: cannot upload');
 END $$;
 
+-- 4a. Media, links and docs screen --------------------------------------------------------------
+SELECT pg_temp.act('head');
+DO $$
+DECLARE g uuid := current_setting('t.g')::uuid; d uuid := gen_random_uuid(); j jsonb;
+BEGIN
+  PERFORM chat.send_message(gen_random_uuid(), g, 'text', 'Drawing is here: https://example.com/drawing.pdf please check');
+  PERFORM chat.send_message(gen_random_uuid(), g, 'text', 'no link in this one');
+  PERFORM chat.send_message(d, g, 'file', NULL, p_attachments => pg_temp.file(g || '/' || d || '/boq.xlsx'));
+  j := chat.list_media(g, 'media');
+  PERFORM pg_temp.expect(jsonb_array_length(j) = 3, 'gallery: a member since the start sees all 3 photos');
+  PERFORM pg_temp.expect((j->0->>'seq')::bigint > (j->2->>'seq')::bigint, 'gallery: newest first');
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(g, 'docs')) = 1, 'gallery: documents are listed apart');
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(g, 'links')) = 1, 'gallery: only messages with a link are listed as links');
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(g, 'media', (j->0->>'seq')::bigint, 1)) = 1
+                     AND chat.list_media(g, 'media', (j->0->>'seq')::bigint, 1)->0->>'id' = j->1->>'id', 'gallery: older pages work');
+  BEGIN
+    PERFORM chat.list_media(g, 'everything');
+    RAISE EXCEPTION 'TEST FAILED: unknown gallery list accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: an unknown gallery list is refused'; END;
+END $$;
+SELECT pg_temp.act('b');
+DO $$ BEGIN
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(current_setting('t.g')::uuid, 'media')) = 2, 'gallery: added without history, the earlier photo is not listed');
+END $$;
+SELECT pg_temp.act('a');
+DO $$ BEGIN
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(current_setting('t.g')::uuid, 'media')) = 2, 'gallery: removed from the group, later photos are not listed');
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(current_setting('t.g')::uuid, 'docs')) = 0, 'gallery: nor later documents');
+END $$;
+SELECT pg_temp.act('c');
+DO $$ BEGIN
+  BEGIN
+    PERFORM chat.list_media(current_setting('t.g')::uuid, 'media');
+    RAISE EXCEPTION 'TEST FAILED: an outsider listed a group''s photos';
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: someone outside the group cannot list its photos'; END;
+END $$;
+SELECT pg_temp.act('head');
+DO $$
+DECLARE g uuid := current_setting('t.g')::uuid; extra uuid := gen_random_uuid();
+BEGIN
+  PERFORM chat.send_message(extra, g, 'image', NULL, p_attachments => pg_temp.file(g || '/' || extra || '/extra.jpg'));
+  PERFORM pg_temp.expect(chat.list_media(g, 'media')->0->>'id' = extra::text, 'gallery: a new photo appears first');
+  PERFORM chat.delete_message(extra, true);
+  PERFORM pg_temp.expect(jsonb_array_length(chat.list_media(g, 'media')) = 3, 'gallery: a photo deleted for everyone leaves the gallery');
+END $$;
+
 -- 4b. Profile photos and group photos ---------------------------------------------------------
 SELECT pg_temp.act('a');
 DO $$

@@ -267,8 +267,8 @@ test('a scheduled message waits in a private list, can be cancelled, and is sent
 
   // Make the remaining one due now and run the server's every-minute job by hand.
   await server('PATCH', `scheduled_messages?sender_id=eq.${ONE.id}&state=eq.pending&body=eq.${encodeURIComponent(text)}`, { send_at: new Date(Date.now() - 1000).toISOString() })
-  const sent = await server<number>('POST', 'rpc/_send_scheduled', {})
-  expect(sent).toBeGreaterThanOrEqual(1)
+  // (the server's own every-minute job may get there first; either way the message must arrive)
+  await server<number>('POST', 'rpc/_send_scheduled', {})
   await expect(bubble(p2, text)).toBeVisible({ timeout: 5_000 })
   await expect(bubble(p1, text)).toBeVisible()
   await expect(p1.getByText('1 scheduled message', { exact: true })).toHaveCount(0, { timeout: 5_000 })

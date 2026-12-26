@@ -121,3 +121,52 @@ REVOKE ALL ON FUNCTION chat.media_can_read(text)  FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION chat.media_can_write(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION chat.media_can_read(text)  TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION chat.media_can_write(text) TO authenticated, service_role;
+
+-- The photos and videos, the documents, or the links of one chat, newest first
+-- (the "Media, links and docs" screen in the chat details). Same reading rules as get_messages:
+-- only what this person may see (history start, cleared chat, left group, deleted for me).
+CREATE OR REPLACE FUNCTION chat.list_media(
+  p_conversation uuid,
+  p_kind         text   DEFAULT 'media',
+  p_before_seq   bigint DEFAULT NULL,
+  p_limit        int    DEFAULT 60)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_me uuid := chat._me();
+  mem chat.members;
+  v_floor bigint := 0;
+  v_top bigint := NULL;
+  v_limit int := LEAST(GREATEST(COALESCE(p_limit, 60), 1), 200);
+BEGIN
+  IF p_kind IS NULL OR p_kind NOT IN ('media', 'docs', 'links') THEN
+    RAISE EXCEPTION 'chat: unknown list %', p_kind USING ERRCODE = '22023';
+  END IF;
+  IF NOT chat._can_read(p_conversation, v_me) THEN
+    RAISE EXCEPTION 'chat: you are not in this chat' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO mem FROM chat.members WHERE conversation_id = p_conversation AND employee_id = v_me;
+  IF FOUND THEN
+    v_floor := GREATEST(mem.history_from_seq, mem.cleared_before_seq);
+    v_top := mem.left_seq;
+  END IF;
+
+  RETURN COALESCE((
+    SELECT jsonb_agg(chat._msg_json(m) ORDER BY m.seq DESC) FROM chat.messages m
+     WHERE m.id IN (
+      SELECT x.id FROM chat.messages x
+       WHERE x.conversation_id = p_conversation
+         AND x.deleted_at IS NULL
+         AND x.seq > v_floor
+         AND (v_top IS NULL OR x.seq <= v_top)
+         AND (p_before_seq IS NULL OR x.seq < p_before_seq)
+         AND CASE p_kind
+               WHEN 'media' THEN x.kind IN ('image', 'video')
+               WHEN 'docs'  THEN x.kind IN ('file', 'audio')
+               ELSE x.kind = 'text' AND x.body ~* 'https?://'
+             END
+         AND NOT EXISTS (SELECT 1 FROM chat.hidden_messages h WHERE h.message_id = x.id AND h.employee_id = v_me)
+       ORDER BY x.seq DESC LIMIT v_limit)), '[]'::jsonb);
+END $$;
+
+REVOKE ALL ON FUNCTION chat.list_media(uuid, text, bigint, int) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION chat.list_media(uuid, text, bigint, int) TO authenticated, service_role;

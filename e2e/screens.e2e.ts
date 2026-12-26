@@ -88,7 +88,9 @@ for (const size of SIZES) {
       // one very long word and a long link must wrap inside the bubble
       const long = `LONGWORD${'W'.repeat(180)} https://example.com/${'path/'.repeat(30)}end ${size.name}`
       await composer(page).fill(long)
-      await composer(page).press('Enter')
+      // on a phone Enter makes a new line (as in WhatsApp); the round button sends
+      if (size.phone) await page.getByLabel('Send', { exact: true }).click()
+      else await composer(page).press('Enter')
       const bubble = page.getByTestId('chat-message').filter({ hasText: size.name }).last()
       await expect(bubble).toBeVisible()
       await page.waitForTimeout(300)
@@ -244,6 +246,48 @@ test('group photo: an admin sets it, a member sees it and cannot change it', asy
 
     await a.page.getByRole('button', { name: 'Remove photo' }).click()
     await expect(a.page.getByText('Group photo removed')).toBeVisible({ timeout: 15_000 })
+  } finally {
+    await a.context.close(); await b.context.close()
+  }
+})
+
+test('media, links and docs: every photo, document and link of a chat in one place', async ({ browser }) => {
+  const a = await signIn(browser, ONE, { width: 1280, height: 800 })
+  const b = await signIn(browser, TWO, { width: 390, height: 844 }, true)
+  try {
+    await a.page.goto('/chat'); await welcomeAway(a.page)
+    await row(a.page, TWO.name).click()
+    const mark = `gallery ${Date.now()}`
+    await a.page.getByTestId('pick-media').setInputFiles({ name: 'gallery.png', mimeType: 'image/png', buffer: makePng(800, 600, [60, 160, 90]) })
+    await a.page.getByLabel('Caption').fill(mark)
+    await a.page.getByRole('button', { name: 'Send files' }).click()
+    await expect(a.page.getByTestId('chat-message').filter({ hasText: mark })).toBeVisible({ timeout: 20_000 })
+    await composer(a.page).fill(`see https://example.com/${mark.replace(' ', '-')}`)
+    await composer(a.page).press('Enter')
+
+    // the other person, on a phone
+    await b.page.goto('/chat'); await welcomeAway(b.page)
+    await row(b.page, ONE.name).click()
+    await expect(b.page.getByTestId('chat-message').filter({ hasText: mark }).first()).toBeVisible({ timeout: 20_000 })
+    await b.page.getByLabel('Chat details').click()
+    await b.page.getByRole('button', { name: 'Media, links and docs' }).click()
+    const gallery = b.page.getByTestId('media-gallery')
+    await expect(gallery).toBeVisible()
+    await expect(gallery.getByTestId('gallery-tile').first()).toBeVisible({ timeout: 15_000 })
+    await noSidewaysScroll(b.page, 'gallery')
+    await b.page.screenshot({ path: `${SHOTS}/feature-gallery-media.png` })
+    await gallery.getByTestId('gallery-tile').first().click()
+    await expect(b.page.getByRole('dialog', { name: 'Photo' })).toBeVisible()
+    await expect(b.page.getByTestId('chat-viewer-image')).toBeVisible({ timeout: 15_000 })
+    await b.page.getByRole('dialog', { name: 'Photo' }).getByLabel('Close').click()
+
+    await gallery.getByRole('tab', { name: 'Docs' }).click()
+    await expect(gallery.getByText(/\.pdf|Voice message/).first()).toBeVisible({ timeout: 15_000 })
+    await gallery.getByRole('tab', { name: 'Links' }).click()
+    await expect(gallery.getByRole('link', { name: new RegExp(mark.replace(' ', '-')) })).toBeVisible({ timeout: 15_000 })
+    await b.page.screenshot({ path: `${SHOTS}/feature-gallery-links.png` })
+    await gallery.getByLabel('Back').click()
+    await expect(b.page.getByRole('heading', { name: 'Contact info' })).toBeVisible()
   } finally {
     await a.context.close(); await b.context.close()
   }

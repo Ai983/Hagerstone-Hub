@@ -197,6 +197,20 @@ for (const { phase, ids, acks } of results) {
   console.log(`  reached every device   : ${complete} of ${ok.length} messages`)
   console.log(`  lost deliveries        : ${missing}`)
   console.log(`  delivered twice        : ${twice}`)
+  if (missing > 0) {
+    // when did the live pushes stop arriving? one mark per 5 seconds: share of messages that reached every device
+    const t0p = sent.get(ids[0]).at
+    const buckets = new Map()
+    for (const id of ok) {
+      const rec = sent.get(id)
+      const k = Math.floor((rec.at - t0p) / 5000)
+      const b = buckets.get(k) ?? { all: 0, n: 0 }
+      b.n++
+      if (rec.got.size >= connected) b.all++
+      buckets.set(k, b)
+    }
+    console.log('  every 5 s, % of messages pushed live to all devices: ' + [...buckets.entries()].sort((x, y) => x[0] - y[0]).map(([, b]) => Math.round((b.all * 100) / b.n)).join(' '))
+  }
   const s = stats(delivery)
   if (missing > 0 || twice > 0 || !(s.p95 < 500)) bad = true
 }
