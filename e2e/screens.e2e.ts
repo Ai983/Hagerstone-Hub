@@ -192,6 +192,13 @@ test('emoji panel: pick emoji into the message, and they arrive', async ({ brows
     await b.page.goto('/chat'); await welcomeAway(b.page)
     await row(a.page, TWO.name).click()
     await row(b.page, ONE.name).click()
+    // The earlier tests left unread messages here, and a chat opens at the first unread one:
+    // go to the newest, where a new message shows as it arrives.
+    await expect(composer(b.page)).toBeVisible()
+    await b.page.waitForTimeout(800)
+    const latest = b.page.getByLabel('Go to latest message')
+    if (await latest.isVisible()) await latest.click()
+    await expect(latest).toHaveCount(0)
     const mark = `emoji ${Date.now()}`
     await composer(a.page).fill(mark + ' ')
     await a.page.getByLabel('Emoji', { exact: true }).click()

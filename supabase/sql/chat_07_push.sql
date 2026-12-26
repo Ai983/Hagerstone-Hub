@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS chat.push_outbox (
 CREATE INDEX IF NOT EXISTS push_outbox_due_idx ON chat.push_outbox (next_try_at) WHERE state = 'pending';
 CREATE INDEX IF NOT EXISTS push_outbox_done_idx ON chat.push_outbox (done_at) WHERE state <> 'pending';
 
+-- Added with voice calls (chat_12_calls.sql): a row can also announce an incoming call.
+ALTER TABLE chat.push_outbox ADD COLUMN IF NOT EXISTS call_id uuid;
+ALTER TABLE chat.push_outbox DROP CONSTRAINT IF EXISTS push_outbox_kind_check;
+ALTER TABLE chat.push_outbox ADD CONSTRAINT push_outbox_kind_check CHECK (kind IN ('message','test','call'));
+
 DO $$
 DECLARE t text;
 BEGIN
@@ -181,6 +186,8 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE n int;
 BEGIN
   IF msg.kind = 'system' OR msg.deleted_at IS NOT NULL THEN RETURN; END IF;
+  -- The line a finished call leaves in the chat: only a missed call is news.
+  IF msg.kind = 'call' AND COALESCE(msg.meta #>> '{call,outcome}', '') NOT IN ('missed', 'busy') THEN RETURN; END IF;
   INSERT INTO chat.push_outbox (employee_id, conversation_id, message_id, seq)
   SELECT m.employee_id, msg.conversation_id, msg.id, msg.seq
     FROM chat.members m
@@ -255,6 +262,7 @@ DECLARE
   v_title text;
   v_body text;
   v_unread int;
+  v_call record;
 BEGIN
   FOR o IN
     UPDATE chat.push_outbox u
@@ -280,6 +288,17 @@ BEGIN
     ELSIF o.kind = 'test' THEN
       v_title := 'Hagerstone';
       v_body := 'Notifications are working on this device.';
+    ELSIF o.kind = 'call' THEN
+      -- "X is calling": only while it still rings. (chat.calls comes from chat_12_calls.sql.)
+      SELECT k.status, k.created_at, e.name INTO v_call
+        FROM chat.calls k LEFT JOIN public.employees e ON e.id = k.caller_id
+       WHERE k.id = o.call_id;
+      IF v_call.status IS DISTINCT FROM 'ringing' OR v_call.created_at < now() - interval '2 minutes' THEN
+        v_skip := 'call is over';
+      ELSE
+        v_title := COALESCE(v_call.name, 'Hagerstone');
+        v_body := U&'\+01F4DE Incoming voice call';
+      END IF;
     ELSE
       SELECT * INTO msg FROM chat.messages WHERE id = o.message_id;
       SELECT * INTO c FROM chat.conversations WHERE id = o.conversation_id;
@@ -328,6 +347,7 @@ BEGIN
         'url', CASE WHEN o.conversation_id IS NOT NULL THEN '/chat/' || o.conversation_id::text ELSE '/chat' END,
         'conversation', o.conversation_id,
         'message', o.message_id,
+        'call', o.call_id,
         'badge', v_unread,
         'ts', (extract(epoch FROM COALESCE(msg.created_at, now())) * 1000)::bigint));
   END LOOP;

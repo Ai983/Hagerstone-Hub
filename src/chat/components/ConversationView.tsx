@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, ChevronDown, Clock, MoreVertical, Pin, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock, MoreVertical, Phone, Pin, Upload } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import { conversationTitle, dayKey, dayLabel, firstName, lastSeenText, personName, previewText } from '../lib/format'
+import { startCall, useCall } from '../lib/call'
 import { useGroupMembers, useNow } from '../lib/hooks'
 import { refusal } from '../lib/media'
 import { useScheduled } from '../lib/schedule'
@@ -62,6 +63,7 @@ export function ConversationView({ id, onBack, onInfo }: {
   const people = useChat((s) => s.people)
   const me = useChat((s) => s.me) ?? ''
   const boot = useChat((s) => s.boot)
+  const callsOn = useCall((s) => s.enabled)
   const members = useGroupMembers(id, conv?.type === 'group' && conv.origin !== 'bot')
   const starred = useChat((s) => s.starred)
   const scheduled = useScheduled(id)
@@ -346,6 +348,19 @@ export function ConversationView({ id, onBack, onInfo }: {
             <div className={`text-[13px] truncate leading-4 ${typers.length ? 'text-[#008069]' : 'text-[#667781]'}`}>{subtitle}</div>
           </div>
         </button>
+        {callsOn && conv.type === 'dm' && conv.origin !== 'bot' && conv.is_member && !!conv.other_id && conv.other_id !== me
+          && people[conv.other_id]?.active !== false && (
+          <button
+            type="button"
+            data-testid="call-button"
+            aria-label={t('Voice call')}
+            title={t('Voice call')}
+            onClick={() => void startCall(id, conv.other_id!)}
+            className="h-10 w-10 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5"
+          >
+            <Phone size={20} />
+          </button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label={t('Chat menu')} className="h-10 w-10 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5">

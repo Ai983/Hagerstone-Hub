@@ -46,7 +46,7 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
   const ageMin = (now - new Date(msg.created_at).getTime()) / 60_000
   const moderator = boot.role === 'superadmin' && conv?.type === 'group'
   const canEdit = live && boot.mode === 'on' && msg.kind === 'text' && ((mine && ageMin < boot.edit_window_minutes && writable) || moderator)
-  const canDeleteAll = live && boot.mode === 'on' &&
+  const canDeleteAll = live && boot.mode === 'on' && msg.kind !== 'call' &&
     ((mine && ageMin < boot.delete_window_hours * 60 && writable) || (conv?.type === 'group' && conv.can_manage))
   const myReaction = msg.reactions.find((r) => r.by === me)?.e
   const canPost = writable && !(conv?.only_admins_post && !conv.can_manage)

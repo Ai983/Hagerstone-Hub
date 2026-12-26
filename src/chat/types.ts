@@ -160,6 +160,33 @@ export interface ActionMeta {
   label: string
 }
 
+/** A voice call, as the server reports it (chat.call_* functions). */
+export interface Call {
+  id: string
+  conversation_id: string
+  caller_id: string
+  callee_id: string
+  video: boolean
+  status: 'ringing' | 'active' | 'ended'
+  outcome: CallOutcome | null
+  created_at: string
+  answered_at: string | null
+  ended_at: string | null
+  /** seconds of ringing left, counted by the server */
+  ring_left: number
+  /** how long they talked, in seconds */
+  seconds: number
+}
+export type CallOutcome = 'completed' | 'missed' | 'declined' | 'busy'
+
+/** The line a finished call leaves in the chat (message.meta.call, on a message of kind 'call'). */
+export interface CallMeta {
+  id: string
+  video: boolean
+  outcome: CallOutcome
+  seconds: number
+}
+
 /** The Hub task made from a message (message.meta.task). */
 export interface TaskMeta {
   id: string

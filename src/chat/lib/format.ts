@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, format as formatDate, isToday, isYesterday } from 'date-fns'
 import { hi as hindiDates } from 'date-fns/locale/hi'
 import { getLang, t } from '../i18n'
-import type { Conversation, Message, Person, TickState } from '../types'
+import type { Conversation, Message, Person, TickState, CallMeta } from '../types'
 
 /** Day and month names in the chosen language. Clock times stay as 9:30 am in both. */
 function format(d: Date, pattern: string): string {
@@ -124,9 +124,37 @@ export function systemText(msg: Message, people: Record<string, Person>, me: str
 
 const KIND_LABEL: Record<string, string> = { image: 'Photo', video: 'Video', file: 'Document', audio: 'Voice message', poll: 'Poll', call: 'Call' }
 
-/** One-line preview for the chat list and for reply boxes. */
-export function previewText(msg: { kind: string; body: string | null; deleted?: boolean; meta?: Record<string, unknown> }): string {
+/** A call's length as 2:05, or 1:02:05. */
+export function callLength(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return h > 0 ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`
+}
+
+/** The words for a finished call: what it was, and a short detail (its length, "No answer", …). */
+export function callWords(call: CallMeta | undefined, mine: boolean): { title: string; detail: string; missed: boolean } {
+  const outcome = call?.outcome ?? 'completed'
+  const missed = !mine && (outcome === 'missed' || outcome === 'busy')
+  const detail =
+    outcome === 'completed' ? callLength(call?.seconds ?? 0)
+    : outcome === 'declined' ? t('Declined')
+    : !mine ? ''
+    : outcome === 'busy' ? t('On another call') : t('No answer')
+  return { title: missed ? t('Missed voice call') : t('Voice call'), detail, missed }
+}
+
+/** One-line preview for the chat list and for reply boxes. `me` lets a call read right for the person who made it. */
+export function previewText(
+  msg: { kind: string; body: string | null; deleted?: boolean; meta?: Record<string, unknown>; sender_id?: string | null },
+  me?: string,
+): string {
   if (msg.deleted) return t('This message was deleted')
+  if (msg.kind === 'call') {
+    const w = callWords(msg.meta?.call as CallMeta | undefined, !!me && msg.sender_id === me)
+    return w.detail ? `${w.title} · ${w.detail}` : w.title
+  }
   // the reminder line is written by the server in English; show it in the reader's language
   if (msg.meta?.ack_reminder) return t('Reminder: please acknowledge the message above.')
   if (msg.kind === 'text') return msg.body ?? ''

@@ -7,11 +7,12 @@ import { outbox } from './outbox'
 import { resetTyping } from './typing'
 import { abortUpload, prepareAvatar, rememberLocal, resetMedia, uploadAvatar, uploadFile, type Prepared } from './media'
 import { clearNotifications, syncPush } from './push'
+import { onCallEvent, startCalls, stopCalls, syncCalls } from './call'
 import { t } from '../i18n'
 import {
   applyGapFill, applyIncoming, EMPTY_LIST, mergeMessages, removeMessage, replaceMessage, type MessageList,
 } from './messages'
-import type { Bootstrap, Conversation, Message, OutboxItem, Person, Reaction } from '../types'
+import type { Bootstrap, Call, CallMeta, Conversation, Message, OutboxItem, Person, Reaction } from '../types'
 
 /**
  * The chat's state on this device, shared by every screen.
@@ -134,6 +135,7 @@ export async function startChat(employeeId: string, authUserId: string): Promise
     void api.markDelivered().catch(() => {})
     void flush()
     void syncPush(employeeId, boot.vapid_public_key)
+    startCalls(employeeId)
     void api.starredIds().then((ids) => {
       if (gen === generation) set({ starred: Object.fromEntries(ids.map((id) => [id, true as const])) })
     }).catch(() => {})
@@ -146,6 +148,7 @@ export async function startChat(employeeId: string, authUserId: string): Promise
 export function stopChat(): void {
   generation++
   dropInbox()
+  stopCalls()
   resetTyping()
   resetMedia()
   authUid = null
@@ -170,7 +173,7 @@ export function retryStart(): void {
 
 // ── live connection ──────────────────────────────────────────────────────────
 
-const EVENTS = ['message', 'message_updated', 'message_hidden', 'reaction', 'receipt', 'read_self', 'conversation', 'scheduled'] as const
+const EVENTS = ['message', 'message_updated', 'message_hidden', 'reaction', 'receipt', 'read_self', 'conversation', 'scheduled', 'call'] as const
 
 /** Leaving a channel takes a moment; re-joining the same one before it has finished leaves it dead. */
 let closingInbox: Promise<unknown> | null = null
@@ -207,6 +210,7 @@ async function connect(): Promise<void> {
       liveFailures = 0
       set({ connection: 'online' })
       void resync() // picks up anything sent while we were not listening
+      void syncCalls() // and a call that started ringing meanwhile
     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
       set({ connection: navigator.onLine ? 'connecting' : 'offline' })
       // one report when the live connection keeps failing although the internet is up
@@ -260,6 +264,9 @@ function handleEvent(event: (typeof EVENTS)[number], p: Record<string, unknown>)
       void refreshConversation(id)
       break
     }
+    case 'call':
+      onCallEvent(p.call as Call)
+      break
     case 'scheduled': {
       // One of my scheduled messages was just sent, or could not be.
       set({ scheduledVersion: state.scheduledVersion + 1 })
@@ -297,7 +304,9 @@ function onMessage(m: Message) {
     return
   }
   const mine = m.sender_id === me
-  const counts = !mine && m.kind !== 'system'
+  // The line of a call I took part in (talked, or declined) is not news; a missed call is.
+  const quietCall = m.kind === 'call' && !['missed', 'busy'].includes((m.meta as { call?: CallMeta }).call?.outcome ?? '')
+  const counts = !mine && m.kind !== 'system' && !quietCall
   const viewing = isViewing(conv.id)
   patchConv({
     ...conv,

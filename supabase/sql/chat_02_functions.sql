@@ -833,7 +833,7 @@ BEGIN
 
   PERFORM chat._require_writable();
   IF msg.deleted_at IS NOT NULL THEN RETURN chat._msg_json(msg); END IF;
-  IF msg.kind = 'system' THEN
+  IF msg.kind IN ('system', 'call') THEN
     RAISE EXCEPTION 'chat: this message cannot be deleted' USING ERRCODE = '42501';
   END IF;
 

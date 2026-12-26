@@ -1,7 +1,7 @@
 import { memo, useRef } from 'react'
-import { Ban, ChevronDown, Forward, Star } from 'lucide-react'
-import { colorFor, personName, previewText, splitBody, systemText, tickState, timeShort } from '../lib/format'
-import type { ActionMeta, Conversation, LinkMeta, Message, Person, TaskMeta } from '../types'
+import { Ban, ChevronDown, Forward, Phone, PhoneMissed, Star } from 'lucide-react'
+import { callWords, colorFor, personName, previewText, splitBody, systemText, tickState, timeShort } from '../lib/format'
+import type { ActionMeta, CallMeta, Conversation, LinkMeta, Message, Person, TaskMeta } from '../types'
 import { AudioAttachment, FileAttachment, VisualAttachment } from './Attachments'
 import { Ticks } from './bits'
 import { AckBar, ActionButton, LinkCard, PollView, TaskChip } from './MessageExtras'
@@ -114,7 +114,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
             <div className="text-[13px] font-medium truncate" style={{ color: colorFor(msg.reply_to.sender_id) }}>
               {msg.reply_to.bot ?? personName(people, msg.reply_to.sender_id, me)}
             </div>
-            <div className="text-[13px] text-[#667781] line-clamp-2 break-words">{previewText(msg.reply_to)}</div>
+            <div className="text-[13px] text-[#667781] line-clamp-2 break-words">{previewText(msg.reply_to, me)}</div>
           </button>
         )}
 
@@ -131,8 +131,9 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
           {/* a document or a sound with no caption still needs a line for the time */}
           {att && !visual && !msg.body && <span className="block h-4" />}
           {msg.kind === 'poll' && <PollView msg={msg} me={me} canVote={isMember} />}
+          {msg.kind === 'call' && <CallLine call={(msg.meta as { call?: CallMeta }).call} mine={mine} />}
           {meta.link && msg.kind === 'text' && <LinkCard link={meta.link} />}
-          {!!msg.body && msg.kind !== 'poll' && (
+          {!!msg.body && msg.kind !== 'poll' && msg.kind !== 'call' && (
           <span
             className={`text-[14.2px] leading-[19px] text-[#111b21] whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${visual ? 'block px-1.5 pt-1 pb-0.5' : att ? 'block pt-1' : ''}`}
             style={visual ? { maxWidth: 'min(330px, 68vw)' } : undefined}
@@ -155,7 +156,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
           {meta.task && <TaskChip task={meta.task} people={people} me={me} />}
           {msg.acks != null && <AckBar msg={msg} me={me} canAck={isMember && !mine} onOpen={onAcks} />}
           {/* these sit below the text, so the time needs a line of its own */}
-          {(msg.kind === 'poll' || (meta.action && !!msg.bot) || meta.task || msg.acks != null) && <span className="block h-4" />}
+          {(msg.kind === 'poll' || msg.kind === 'call' || (meta.action && !!msg.bot) || meta.task || msg.acks != null) && <span className="block h-4" />}
           </>
         )}
 
@@ -191,3 +192,19 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
     </div>
   )
 })
+
+/** The line a finished call leaves in the chat: "Voice call 2:05", "Missed voice call". */
+function CallLine({ call, mine }: { call: CallMeta | undefined; mine: boolean }) {
+  const w = callWords(call, mine)
+  return (
+    <span data-testid="call-line" data-outcome={call?.outcome ?? ''} className="flex items-center gap-2.5 pr-10 py-0.5 min-w-[170px]">
+      <span className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center ${w.missed ? 'bg-red-100 text-red-600' : 'bg-black/5 text-[#54656f]'}`}>
+        {w.missed ? <PhoneMissed size={18} /> : <Phone size={18} />}
+      </span>
+      <span className="min-w-0">
+        <span className={`block text-[14.2px] leading-[19px] ${w.missed ? 'text-red-600' : 'text-[#111b21]'}`}>{w.title}</span>
+        {w.detail && <span className="block text-[12.5px] leading-4 text-[#667781]">{w.detail}</span>}
+      </span>
+    </span>
+  )
+}

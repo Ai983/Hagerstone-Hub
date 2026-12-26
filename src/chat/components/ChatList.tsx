@@ -237,7 +237,7 @@ function ChatRow({ conv, title, active, me, onOpen }: {
     else {
       // an alert chat has one sender (the Hub), so no name in front; elsewhere a bot message shows the bot's name
       const who = conv.type === 'group' && conv.origin !== 'bot' && !mine ? `${last.bot ?? firstName(personName(people, last.sender_id, me))}: ` : ''
-      preview = who + previewText(last)
+      preview = who + previewText(last, me)
     }
   } else if (conv.type === 'group') {
     preview = t('{n} members', { n: conv.member_count })

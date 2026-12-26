@@ -3,11 +3,15 @@
 // show up in the Hub's people pickers.
 //
 //   node scripts/chat/test-logins.mjs          create if missing, switch on
-//   node scripts/chat/test-logins.mjs --off    switch off (is_active = false)
+//   node scripts/chat/test-logins.mjs --off    switch off (is_active = false, login blocked)
+//   node scripts/chat/test-logins.mjs --new-password   give both a new password (saved in .env)
+//
+// Since 26 Dec 2026 the Hub blocks the login of every person who is switched off
+// (public.set_employee_active), so "on" also lifts that block and "off" sets it.
 //
 // Needs VITE_SUPABASE_URL and HUB_SERVICE_ROLE_KEY in .env. Nothing secret is printed.
 import { randomBytes } from 'node:crypto'
-import { addToEnv, need, readEnv, TEST_PEOPLE } from './env.mjs'
+import { addToEnv, need, readEnv, setInEnv, TEST_PEOPLE } from './env.mjs'
 
 const env = readEnv()
 need(env, 'VITE_SUPABASE_URL', 'HUB_SERVICE_ROLE_KEY')
@@ -15,10 +19,12 @@ const URL_BASE = env.VITE_SUPABASE_URL.replace(/\/$/, '')
 const KEY = env.HUB_SERVICE_ROLE_KEY
 const off = process.argv.includes('--off')
 
+const renew = process.argv.includes('--new-password')
 let password = env.CHAT_TEST_PASSWORD
-if (!password) {
+if (!password || renew) {
   password = randomBytes(18).toString('base64url') + 'aA1!'
-  addToEnv('CHAT_TEST_PASSWORD', password)
+  if (env.CHAT_TEST_PASSWORD) setInEnv('CHAT_TEST_PASSWORD', password)
+  else addToEnv('CHAT_TEST_PASSWORD', password)
   console.log('Generated a password for the test logins and saved it in .env as CHAT_TEST_PASSWORD.')
 }
 
@@ -91,5 +97,13 @@ for (const person of TEST_PEOPLE) {
     const up = await call(`/rest/v1/employees?id=eq.${row.id}`, { method: 'PATCH', body: JSON.stringify({ is_active: want }) })
     if (!up.ok) throw new Error(`could not switch ${person.name} ${want ? 'on' : 'off'} (${up.status})`)
   }
-  console.log(`${person.name}: ${want ? 'ON' : 'OFF'}  employee ${row.id}  login ${row.auth_user_id}`)
+  // The login itself: open when on, blocked when off; and the new password, if one was asked for.
+  if (row.auth_user_id) {
+    const login = await call(`/auth/v1/admin/users/${row.auth_user_id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ ban_duration: want ? 'none' : '876000h', ...(renew ? { password } : {}) }),
+    })
+    if (!login.ok) throw new Error(`could not ${want ? 'open' : 'block'} the login of ${person.name} (${login.status})`)
+  }
+  console.log(`${person.name}: ${want ? 'ON' : 'OFF'}${renew ? ', new password' : ''}  employee ${row.id}  login ${row.auth_user_id}`)
 }

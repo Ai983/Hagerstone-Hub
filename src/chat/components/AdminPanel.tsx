@@ -42,6 +42,13 @@ const EXTRAS: { key: string; label: string; note: string; confirm?: string; onDo
     offDone: 'WhatsApp nudge is off',
   },
   {
+    key: 'calls_enabled',
+    label: 'Voice calls',
+    note: 'A phone button in every private chat. Calls go through the company\'s own server and are not recorded.',
+    onDone: 'Voice calls are on',
+    offDone: 'Voice calls are off',
+  },
+  {
     key: 'link_previews',
     label: 'Link previews',
     note: 'Show a small card (title and picture) under a message that contains a web link. The server fetches it, not the phone.',

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { onBeforeSignOut, useAuth } from '../hooks/useAuth'
@@ -6,9 +6,13 @@ import { useAccess } from './access'
 import { CHAT_ENABLED } from './config'
 import { t } from './i18n'
 import { conversationTitle, personName, previewText } from './lib/format'
+import { useCall } from './lib/call'
 import { forgetPush, initDevice, setBadge } from './lib/push'
 import { watchForNewVersion } from './lib/version'
 import { getChatState, onIncomingMessage, startChat, stopChat, totalUnread, useChat } from './lib/store'
+
+// The call screen is downloaded only when a call starts or rings.
+const CallOverlay = lazy(() => import('./components/CallOverlay'))
 
 // A tap on a notification is passed on by the worker as a message to the open Hub page. It can
 // arrive in the first moment after the page loads, before the server has said whether this person
@@ -26,8 +30,8 @@ if (CHAT_ENABLED && typeof navigator !== 'undefined' && 'serviceWorker' in navig
 
 /**
  * Mounted once for the whole Hub (see App.tsx). Keeps the chat connection open
- * on every page so the unread count and new-message pop-ups work everywhere,
- * not only on the chat screen. Renders nothing.
+ * on every page so the unread count, new-message pop-ups and calls work everywhere,
+ * not only on the chat screen. Renders nothing, except the call screen during a call.
  *
  * While chat is switched off (VITE_CHAT_ENABLED is not "true") this does nothing at all:
  * no hook runs, so the Hub behaves exactly as it did before chat existed.
@@ -86,7 +90,7 @@ function Runtime() {
       const title = conversationTitle(c, s.people, me)
       const who = c.type === 'group' && c.origin !== 'bot' ? `${m.bot ?? personName(s.people, m.sender_id)}: ` : ''
       toast(title, {
-        description: (who + previewText(m)).slice(0, 140),
+        description: (who + previewText(m, me)).slice(0, 140),
         action: { label: t('Open'), onClick: () => navigate(`/chat/${c.id}`) },
         duration: 6000,
       })
@@ -122,5 +126,18 @@ function Runtime() {
   // Signing out takes this device off the person's notification list first.
   useEffect(() => onBeforeSignOut(forgetPush), [])
 
-  return null
+  // A call (ringing, going on, or just ended) is shown on whatever Hub page the person is on.
+  // <html data-call="active"> tells the automated tests where a call stands.
+  const callPhase = useCall((s) => s.phase)
+  useEffect(() => {
+    document.documentElement.dataset.call = callPhase
+    return () => { delete document.documentElement.dataset.call }
+  }, [callPhase])
+
+  if (callPhase === 'idle') return null
+  return (
+    <Suspense fallback={null}>
+      <CallOverlay />
+    </Suspense>
+  )
 }

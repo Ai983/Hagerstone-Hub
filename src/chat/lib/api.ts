@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 import type {
-  AckStatus, Bootstrap, Conversation, GroupMember, Health, Message, MessageInfoRow, OutboxItem, Person, Reaction, Scheduled,
+  AckStatus, Bootstrap, Call, Conversation, GroupMember, Health, Message, MessageInfoRow, OutboxItem, Person, Reaction, Scheduled,
 } from '../types'
 
 /**
@@ -152,6 +152,16 @@ export const api = {
   /** Tell the server about a problem on this device (shown to superadmins in the health panel). Never throws. */
   reportError: (kind: string, detail?: string) =>
     rpc<null>('report_error', { p_kind: kind, p_detail: detail ?? null }).then(() => undefined, () => undefined),
+
+  // ── voice calls ──
+  /** Are calls on, and is a call of mine ringing or going on? */
+  callSync: () => rpc<{ enabled: boolean; ring_seconds: number; calls: Call[] }>('call_sync'),
+  /** token and url are missing when the call ended at once (the other person is on another call). */
+  callStart: (conversation: string) => rpc<{ call: Call; token?: string; url?: string }>('call_start', { p_conversation: conversation }),
+  callAnswer: (id: string) => rpc<{ call: Call; token?: string; url?: string }>('call_answer', { p_call: id }),
+  callDecline: (id: string) => rpc<Call>('call_decline', { p_call: id }),
+  callEnd: (id: string) => rpc<Call>('call_end', { p_call: id }),
+  callPing: (id: string) => rpc<Call>('call_ping', { p_call: id }),
 
   // superadmin
   adminHealth: () => rpc<Health>('admin_health'),

@@ -67,6 +67,9 @@ self.addEventListener('push', (event) => {
         icon: '/icons/icon-192.png',
         badge: '/icons/badge-96.png',
         timestamp: typeof p.ts === 'number' ? p.ts : Date.now(),
+        // an incoming call stays on screen and buzzes until it is tapped or replaced by "Missed voice call"
+        requireInteraction: !!p.call,
+        vibrate: p.call ? [400, 200, 400, 200, 400, 200, 400] : undefined,
         data: { url: p.url || '/chat' },
       })
     })(),
