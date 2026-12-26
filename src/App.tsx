@@ -15,6 +15,7 @@ import { EmployeesPage } from './pages/admin/EmployeesPage'
 import { AddEmployeePage } from './pages/admin/AddEmployeePage'
 import { EditEmployeePage } from './pages/admin/EditEmployeePage'
 import { ProjectsPage } from './pages/admin/ProjectsPage'
+import { EmployeesRoute } from './components/EmployeesRoute'
 import { MyDayPage } from './pages/delegation/MyDayPage'
 import { VerifyQueuePage } from './pages/delegation/VerifyQueuePage'
 import { MyPointsPage } from './pages/delegation/MyPointsPage'
@@ -80,9 +81,9 @@ export default function App() {
           <Route path="/command-center" element={<Navigate to="/" replace />} />
 
           <Route path="/admin/employees" element={
-            <AdminRoute>
+            <EmployeesRoute>
               <EmployeesPage />
-            </AdminRoute>
+            </EmployeesRoute>
           } />
           <Route path="/admin/employees/add" element={
             <AdminRoute>
@@ -99,6 +100,8 @@ export default function App() {
               <ProjectsPage />
             </AdminRoute>
           } />
+          {/* Was a page of its own for a few hours; now part of Employee Management. */}
+          <Route path="/admin/access" element={<Navigate to="/admin/employees" replace />} />
 
           <Route path="/delegation/my-day" element={
             <ProtectedRoute>

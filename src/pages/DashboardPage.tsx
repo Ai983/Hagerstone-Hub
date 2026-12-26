@@ -3,8 +3,9 @@ import { useModules } from '../hooks/useModules'
 import { MODULE_REGISTRY } from '../config/modules'
 import { ModuleCard } from '../components/ModuleCard'
 import { Button } from '../components/ui/button'
-import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle } from 'lucide-react'
+import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle, Users } from 'lucide-react'
 import { canViewFounderSpend } from '../config/founderSpend'
+import { canViewUserAccess } from '../config/userAccess'
 import { canViewSnags } from '../lib/snags'
 import { isLeadership } from '../components/LeadershipRoute'
 import { useNavigate } from 'react-router-dom'
@@ -57,7 +58,7 @@ export function DashboardPage() {
     { key: 'spend',     label: 'Project Spend', Icon: Wallet,        show: canViewFounderSpend(employee), onClick: () => navigate('/founder/spend') },
     { key: 'snags',     label: 'Snags',        Icon: Wrench,         show: canViewSnags(employee), onClick: () => navigate('/snags') },
     { key: 'command',   label: 'Command Center', Icon: Radar,        show: false, onClick: () => navigate('/command-center') },
-    { key: 'admin',     label: 'Admin',        Icon: Settings,       show: isAdmin, onClick: () => navigate('/admin/employees') },
+    { key: 'employees', label: 'Employees',    Icon: Users,          show: isAdmin || canViewUserAccess(employee), onClick: () => navigate('/admin/employees') },
     { key: 'projects',  label: 'Projects',     Icon: FolderKanban,   show: isAdmin, onClick: () => navigate('/admin/projects') },
   ].filter((a) => a.show)
 
