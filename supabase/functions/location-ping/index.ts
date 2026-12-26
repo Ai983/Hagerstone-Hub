@@ -94,6 +94,11 @@ serve(async (req) => {
   const reply = (extra: Record<string, unknown>) => json({ ok: true, interval: cache!.interval, enabled: cache!.enabled, ...extra })
   if (!cache.enabled) return reply({ saved: false, why: 'off' })
 
+  // The lock ("only chosen people"): location is recorded only for people chat is
+  // switched on for. Asked on every ping, so taking someone off the list stops it at once.
+  const { data: allowed, error: lockErr } = await chat.rpc('_allowed', { p_emp: emp.id })
+  if (lockErr || allowed !== true) return json({ ok: true, interval: cache.interval, enabled: false, saved: false, why: 'locked' })
+
   let body: { latitude?: unknown; longitude?: unknown; accuracy?: unknown; gps_off?: unknown }
   try {
     body = await req.json()

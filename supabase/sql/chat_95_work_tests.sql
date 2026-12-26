@@ -11,6 +11,10 @@
 
 BEGIN;
 
+-- The tests borrow real employees as actors: open the pilot lock for this
+-- transaction only (the ROLLBACK at the end puts it back).
+UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
+
 DO $$
 DECLARE r record; n int := 0; keys text[] := ARRAY['a','b','c'];
 BEGIN

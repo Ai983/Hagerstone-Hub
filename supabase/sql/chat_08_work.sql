@@ -767,6 +767,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     FROM per
     JOIN public.employees e ON e.id = per.employee_id AND e.is_active
    WHERE length(regexp_replace(COALESCE(e.phone, ''), '\D', '', 'g')) >= 10
+     AND chat._allowed(per.employee_id) -- never nudge someone who cannot open chat yet
      AND per.oldest_new < now() - make_interval(mins => GREATEST((chat._setting('nudge_after_minutes', '10') #>> '{}')::int, 1))
      AND (per.last_at IS NULL OR per.last_at < now() - interval '1 hour')
 $$;

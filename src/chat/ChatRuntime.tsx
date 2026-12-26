@@ -2,18 +2,13 @@ import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { onBeforeSignOut, useAuth } from '../hooks/useAuth'
+import { useAccess } from './access'
 import { CHAT_ENABLED } from './config'
 import { t } from './i18n'
 import { conversationTitle, personName, previewText } from './lib/format'
 import { forgetPush, initDevice, setBadge } from './lib/push'
 import { watchForNewVersion } from './lib/version'
 import { getChatState, onIncomingMessage, startChat, stopChat, totalUnread, useChat } from './lib/store'
-
-// Install-as-app and the notification worker. Only when chat is switched on.
-if (CHAT_ENABLED) {
-  initDevice()
-  watchForNewVersion()
-}
 
 /**
  * Mounted once for the whole Hub (see App.tsx). Keeps the chat connection open
@@ -23,11 +18,20 @@ if (CHAT_ENABLED) {
  * While chat is switched off (VITE_CHAT_ENABLED is not "true") this does nothing at all:
  * no hook runs, so the Hub behaves exactly as it did before chat existed.
  * It also stays out of the sign-in page.
+ *
+ * With chat switched on in the build, the server still decides per person (see access.ts).
+ * For a person it says "no" to, nothing below starts: no connection, no install-as-app,
+ * no notification worker, no new-version check.
  */
 export function ChatRuntime() {
   const { pathname } = useLocation()
   if (!CHAT_ENABLED || pathname === '/login') return null
-  return <Runtime />
+  return <Gate />
+}
+
+function Gate() {
+  const access = useAccess()
+  return access.chat ? <Runtime /> : null
 }
 
 function Runtime() {
@@ -39,6 +43,12 @@ function Runtime() {
     onChatPage.current = location.pathname.startsWith('/chat')
   }, [location.pathname])
   const unread = useChat(totalUnread)
+
+  // Install-as-app, the notification worker and the new-version check (each starts once).
+  useEffect(() => {
+    initDevice()
+    watchForNewVersion()
+  }, [])
 
   const employeeId = employee?.id
   const authUserId = employee?.auth_user_id

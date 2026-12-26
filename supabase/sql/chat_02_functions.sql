@@ -12,10 +12,23 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Identity and roles
 -- ─────────────────────────────────────────────────────────────────────────────
+-- The lock: who may use chat at all. Setting 'access' is "everyone" or "pilot";
+-- with "pilot" only the people listed in 'pilot_employees' get in. Anything
+-- unexpected (a missing or odd value) counts as "pilot", so a mistake locks
+-- people out and never lets them in.
+CREATE OR REPLACE FUNCTION chat._allowed(p_emp uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT p_emp IS NOT NULL AND (
+    COALESCE((SELECT s.value #>> '{}' FROM chat.settings s WHERE s.key = 'access'), 'pilot') = 'everyone'
+    OR COALESCE((SELECT s.value FROM chat.settings s WHERE s.key = 'pilot_employees'), '[]'::jsonb) ? p_emp::text)
+$$;
+
+-- The signed-in person, or NULL. NULL also for a person the lock keeps out, so
+-- every chat function, storage rule and live channel refuses them in one place.
 CREATE OR REPLACE FUNCTION chat.me()
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT e.id FROM public.employees e
-   WHERE e.auth_user_id = (SELECT auth.uid()) AND e.is_active
+   WHERE e.auth_user_id = (SELECT auth.uid()) AND e.is_active AND chat._allowed(e.id)
    ORDER BY e.created_at
    LIMIT 1
 $$;
@@ -26,6 +39,9 @@ DECLARE v uuid;
 BEGIN
   v := chat.me();
   IF v IS NULL THEN
+    IF EXISTS (SELECT 1 FROM public.employees e WHERE e.auth_user_id = (SELECT auth.uid()) AND e.is_active) THEN
+      RAISE EXCEPTION 'chat: chat is not switched on for you yet' USING ERRCODE = '42501';
+    END IF;
     RAISE EXCEPTION 'chat: not signed in as an active employee' USING ERRCODE = '42501';
   END IF;
   RETURN v;
@@ -52,6 +68,15 @@ $$;
 CREATE OR REPLACE FUNCTION chat._setting(p_key text, p_default jsonb)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT COALESCE((SELECT s.value FROM chat.settings s WHERE s.key = p_key), p_default)
+$$;
+
+-- What the Hub asks once after sign-in: does this person get chat, and is their
+-- location recorded? Never raises; anyone the lock keeps out gets false, false.
+CREATE OR REPLACE FUNCTION chat.access()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT jsonb_build_object(
+    'chat', chat.me() IS NOT NULL,
+    'location', chat.me() IS NOT NULL AND chat._setting('location_enabled', 'true') <> 'false'::jsonb)
 $$;
 
 -- Raises unless chat is switched on for writing.
@@ -1152,8 +1177,22 @@ BEGIN
   IF p_key = 'mode' AND (p_value #>> '{}') NOT IN ('on','read_only','off') THEN
     RAISE EXCEPTION 'chat: mode must be on, read_only or off' USING ERRCODE = '22023';
   END IF;
+  IF p_key = 'access' AND (jsonb_typeof(p_value) <> 'string' OR (p_value #>> '{}') NOT IN ('everyone','pilot')) THEN
+    RAISE EXCEPTION 'chat: access must be everyone or pilot' USING ERRCODE = '22023';
+  END IF;
+  IF p_key = 'pilot_employees' AND (
+       jsonb_typeof(p_value) <> 'array'
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_value) x
+                   WHERE jsonb_typeof(x.value) <> 'string'
+                      OR NOT EXISTS (SELECT 1 FROM public.employees e WHERE e.id::text = x.value #>> '{}'))) THEN
+    RAISE EXCEPTION 'chat: the list of people is not valid' USING ERRCODE = '22023';
+  END IF;
   INSERT INTO chat.settings (key, value, updated_by) VALUES (p_key, p_value, v_me)
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = v_me, updated_at = now();
+  -- The person changing the lock must still be inside it afterwards.
+  IF p_key IN ('access', 'pilot_employees') AND NOT chat._allowed(v_me) THEN
+    RAISE EXCEPTION 'chat: keep yourself on the list, or you would lock yourself out' USING ERRCODE = '22023';
+  END IF;
 END $$;
 
 CREATE OR REPLACE FUNCTION chat.admin_overview()

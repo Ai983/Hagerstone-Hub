@@ -10,7 +10,7 @@
 -- Private: a file can only be opened with a short-lived signed link, and a
 -- signed link is only given to someone chat.media_can_read() accepts.
 INSERT INTO storage.buckets (id, name, public, file_size_limit)
-VALUES ('chat-media', 'chat-media', false, 52428800)
+VALUES ('chat-media', 'chat-media', false, 104857600)
 ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = EXCLUDED.file_size_limit;
 
 DROP POLICY IF EXISTS chat_media_read ON storage.objects;

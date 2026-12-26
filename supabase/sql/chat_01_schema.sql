@@ -37,7 +37,11 @@ INSERT INTO chat.settings (key, value) VALUES
   ('delete_window_hours',   '48'),
   ('max_body_chars',        '8000'),
   ('rate_limit_per_10s',    '30'),
-  ('audit_grant_minutes',   '30')
+  ('audit_grant_minutes',   '30'),
+  -- Who may use chat (and Hub location): "everyone", or "pilot" = only the
+  -- people listed in pilot_employees. A new install starts locked.
+  ('access',                '"pilot"'),
+  ('pilot_employees',       '[]')
 ON CONFLICT (key) DO NOTHING;
 
 -- ─────────────────────────────────────────────────────────────────────────────

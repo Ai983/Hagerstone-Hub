@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { MapPin, MapPinOff, X } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { LOCATION_ENABLED, allowLocation, startLocation, stopLocation, useLocationState } from './tracker'
+import { useAccess } from '../chat/access'
 import { t } from '../chat/i18n'
 
 const HIDE_KEY = 'hs.loc.hide'
@@ -13,6 +14,8 @@ const HIDE_KEY = 'hs.loc.hide'
  * (what is shared, with an "Allow" button) and when location is blocked.
  *
  * Does nothing at all unless VITE_HUB_LOCATION is "true", and stays off the sign-in page.
+ * The server also decides per person (see chat/access.ts): for a person it says "no" to,
+ * no notice is shown and no location is read or sent.
  */
 export function LocationRuntime() {
   const { pathname } = useLocation()
@@ -22,14 +25,15 @@ export function LocationRuntime() {
 
 function Runtime() {
   const { status } = useAuth()
+  const access = useAccess()
   const { phase } = useLocationState()
   const [hidden, setHidden] = useState(() => sessionStorage.getItem(HIDE_KEY) === '1')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (status === 'ready') void startLocation()
-    else if (status === 'anon' || status === 'no-profile') stopLocation()
-  }, [status])
+    if (status === 'ready' && access.location) void startLocation()
+    else if (status === 'anon' || status === 'no-profile' || !access.location) stopLocation()
+  }, [status, access.location])
   useEffect(() => () => stopLocation(), [])
 
   if (hidden || (phase !== 'notice' && phase !== 'denied')) return null

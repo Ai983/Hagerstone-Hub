@@ -19,7 +19,7 @@
 DROP POLICY IF EXISTS chat_user_inbox_listen ON realtime.messages;
 CREATE POLICY chat_user_inbox_listen ON realtime.messages
   FOR SELECT TO authenticated
-  USING (realtime.topic() = 'chat:user:' || (SELECT auth.uid())::text);
+  USING (realtime.topic() = 'chat:user:' || (SELECT auth.uid())::text AND (SELECT chat.me()) IS NOT NULL);
 
 DROP POLICY IF EXISTS chat_conv_listen ON realtime.messages;
 CREATE POLICY chat_conv_listen ON realtime.messages

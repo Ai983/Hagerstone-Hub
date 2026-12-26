@@ -5,13 +5,15 @@ import { api, type AdminOverview } from '../lib/api'
 import { listTime, personName } from '../lib/format'
 import { refreshPeople, useChat } from '../lib/store'
 import type { ChatRole } from '../types'
+import { AccessTab } from './AccessTab'
 import { Avatar, Rich, Spinner } from './bits'
 import { HealthTab } from './HealthTab'
 import { t } from '../i18n'
 
-type Tab = 'overview' | 'health' | 'roles' | 'groups' | 'private' | 'log'
+type Tab = 'overview' | 'access' | 'health' | 'roles' | 'groups' | 'private' | 'log'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
+  { key: 'access', label: 'Access' },
   { key: 'health', label: 'Health' },
   { key: 'roles', label: 'Roles' },
   { key: 'groups', label: 'Groups' },
@@ -188,6 +190,8 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
               </fieldset>
             </div>
           )}
+
+          {data && tab === 'access' && <AccessTab settings={data.settings} busy={busy} run={run} />}
 
           {tab === 'health' && <HealthTab />}
 

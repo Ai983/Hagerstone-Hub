@@ -7,6 +7,10 @@
 
 BEGIN;
 
+-- The tests borrow real employees as actors: open the pilot lock for this
+-- transaction only (the ROLLBACK at the end puts it back).
+UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
+
 -- Actors: a superadmin, a chat admin (head), and an ordinary member who is in a team group.
 DO $$
 DECLARE r record;

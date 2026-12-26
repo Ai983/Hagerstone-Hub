@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Lock, MessageSquareText } from 'lucide-react'
+import { useAccess } from './access'
 import { CHAT_ENABLED } from './config'
 import { AdminPanel } from './components/AdminPanel'
 import { Spinner } from './components/bits'
@@ -35,6 +36,7 @@ export default function ChatPage() {
   const [starredOpen, setStarredOpen] = useState(false)
   // every chat screen is drawn again when the language is changed
   const lang = useLang()
+  const access = useAccess()
   const [infoFor, setInfoFor] = useState<string | null>(null)
 
   const open = useCallback((conversationId: string) => {
@@ -50,7 +52,9 @@ export default function ChatPage() {
     else navigate('/chat', { replace: true })
   }, [navigate, location.state])
 
-  if (!CHAT_ENABLED) return <Navigate to="/dashboard" replace />
+  // Not built in, or not switched on for this person: there is no chat screen.
+  if (!CHAT_ENABLED || (access.known && !access.chat)) return <Navigate to="/dashboard" replace />
+  if (!access.known) return <div className="h-[100dvh] bg-[#f0f2f5]" />
 
   if (status === 'idle' || status === 'loading') {
     return <div className="h-[100dvh] flex items-center justify-center bg-[#f0f2f5]"><Spinner /></div>

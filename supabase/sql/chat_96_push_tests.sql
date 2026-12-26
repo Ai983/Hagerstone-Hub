@@ -10,6 +10,10 @@
 
 BEGIN;
 
+-- The tests borrow real employees as actors: open the pilot lock for this
+-- transaction only (the ROLLBACK at the end puts it back).
+UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
+
 -- Real pending notifications (if any) must not mix with the test's own rows.
 UPDATE chat.push_outbox SET next_try_at = now() + interval '1 hour' WHERE state = 'pending';
 

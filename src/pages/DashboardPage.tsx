@@ -15,7 +15,7 @@ import { getPlacement } from '../lib/gamification'
 import { useDelegationPulse } from '../lib/delegation-scores'
 import { FounderAvatar } from '../components/FounderAvatar'
 import { DELEGATION_ROLES } from '../config/roles'
-import { CHAT_ENABLED } from '../chat/config'
+import { useAccess } from '../chat/access'
 import { totalUnread, useChat } from '../chat/lib/store'
 
 export function DashboardPage() {
@@ -25,6 +25,7 @@ export function DashboardPage() {
   const navigate = useNavigate()
 
   const chatUnread = useChat(totalUnread)
+  const chatAccess = useAccess() // the Chat button shows only for people chat is switched on for
 
   const placement = getPlacement(employee?.role)
 
@@ -45,7 +46,7 @@ export function DashboardPage() {
   // by role, so gating on the del_super flag alone hid the board from Dhruv.
   const isEmpBoard = !!employee?.del_super || role === 'founder' || isAdmin
   const navActions: { key: string; label: string; Icon: typeof Settings; show: boolean; onClick: () => void; badge?: number }[] = [
-    { key: 'chat',      label: 'Chat',         Icon: MessageCircle,  show: CHAT_ENABLED, onClick: () => navigate('/chat'), badge: chatUnread },
+    { key: 'chat',      label: 'Chat',         Icon: MessageCircle,  show: chatAccess.chat, onClick: () => navigate('/chat'), badge: chatUnread },
     { key: 'points',   label: 'My Points',    Icon: BarChart2,      show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-points') },
     { key: 'myday',     label: 'Mera Din',     Icon: Sun,            show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-day') },
     { key: 'verify',    label: 'Verify',       Icon: ClipboardList,  show: !!employee?.is_head || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/verify') },

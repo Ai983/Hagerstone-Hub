@@ -13,10 +13,11 @@
 -- only stops its files from being opened.
 
 INSERT INTO chat.settings (key, value) VALUES
-  -- Biggest single file, in MB. The storage service itself stops at 50 MB
-  -- (FILE_SIZE_LIMIT in /opt/supabase/docker-compose.yml), so a larger number
-  -- here does nothing until that is raised too.
-  ('max_file_mb', '50'),
+  -- Biggest single file, in MB. Keep it equal to the chat-media bucket limit
+  -- (chat_06_media_storage.sql). The storage service itself stops at 200 MB
+  -- (FILE_SIZE_LIMIT in /opt/supabase/docker-compose.hagerstone.yml, which
+  -- overrides the 50 MB line in docker-compose.yml).
+  ('max_file_mb', '100'),
   -- File endings that are never accepted (programs and scripts).
   ('blocked_file_types', '["exe","msi","bat","cmd","com","scr","pif","apk","jar","js","vbs","ps1","sh","dll","lnk","hta","cpl","reg","app","dmg"]')
 ON CONFLICT (key) DO NOTHING;
