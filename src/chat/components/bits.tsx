@@ -37,6 +37,7 @@ export function Avatar({ id, name, size = 48, group, announce, bot, path }: {
         src={url}
         alt=""
         aria-hidden
+        data-testid="avatar-photo"
         draggable={false}
         onError={() => setBroken(url)}
         className="rounded-full object-cover shrink-0 select-none bg-[#dfe5e7]"
