@@ -15,6 +15,8 @@ import { EmployeesPage } from './pages/admin/EmployeesPage'
 import { AddEmployeePage } from './pages/admin/AddEmployeePage'
 import { EditEmployeePage } from './pages/admin/EditEmployeePage'
 import { ProjectsPage } from './pages/admin/ProjectsPage'
+import { UserAccessPage } from './pages/admin/UserAccessPage'
+import { UserAccessRoute } from './components/UserAccessRoute'
 import { MyDayPage } from './pages/delegation/MyDayPage'
 import { VerifyQueuePage } from './pages/delegation/VerifyQueuePage'
 import { MyPointsPage } from './pages/delegation/MyPointsPage'
@@ -98,6 +100,11 @@ export default function App() {
             <AdminRoute>
               <ProjectsPage />
             </AdminRoute>
+          } />
+          <Route path="/admin/access" element={
+            <UserAccessRoute>
+              <UserAccessPage />
+            </UserAccessRoute>
           } />
 
           <Route path="/delegation/my-day" element={
