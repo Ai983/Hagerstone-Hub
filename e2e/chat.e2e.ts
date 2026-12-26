@@ -298,7 +298,7 @@ test('a long chat opens at the newest message and loads older ones without the v
     await route.continue().catch(() => {}) // the page may already have moved on
   })
   const moves: string[] = []
-  for (let page = 0; page < 8; page++) {
+  for (let page = 0; page < 12; page++) {
     await scroller(p1).evaluate((el) => el.scrollTo({ top: 0 }))
     await p1.waitForTimeout(250)
     // The first message fully on screen is the oldest one loaded so far.
@@ -311,7 +311,12 @@ test('a long chat opens at the newest message and loads older ones without the v
       }
       return ''
     })
-    expect(text, 'a seeded message is at the top of the screen').not.toBe('')
+    // Later tests add their own messages to this chat on every run, so the newest pages may hold
+    // none of the seeded "long NNN" ones: let the older page arrive and look again.
+    if (text === '') {
+      await p1.waitForTimeout(1500)
+      continue
+    }
     if (text === 'long 001') break
     const older = `long ${String(Number(text.slice(5)) - 1).padStart(3, '0')}`
     const before = await bottomEdge(bubble(p1, text))
