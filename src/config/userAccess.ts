@@ -1,9 +1,9 @@
 import type { Employee } from '../types'
 
 /**
- * Who may open "All Users & Access" (/admin/access): the AI admin login and the founder.
- * By email, not by role, because several logins hold role 'admin'.
- * This only hides the button and the page. The real check is inside the database function
+ * Who sees everyone's system access on Employee Management (/admin/employees): the AI admin
+ * login and the founder. By email, not by role, because several logins hold role 'admin'.
+ * This only hides that part of the page. The real check is inside the database function
  * public.user_access_list() (supabase/sql/user_access_list.sql). Keep the two in step.
  */
 export const USER_ACCESS_EMAILS = ['admin@hagerstone.com', 'world@hagerstone.com']

@@ -1,10 +1,10 @@
--- user_access_list — every Hub user and what they can really open, for the Hub page
--- "All Users & Access" (/admin/access).
+-- user_access_list — every Hub user and what they can really open, for the access columns
+-- on the Hub page Employee Management (/admin/employees).
 --
 -- WHO MAY CALL IT: only the two logins below (the AI admin and the founder). Not "any
 -- admin": several logins hold role 'admin' and this returns everybody's access. The
 -- check reads auth.users by auth.uid(), so editing public.employees cannot get round it.
--- Keep the list in step with src/config/userAccess.ts (which only hides the button).
+-- Keep the list in step with src/config/userAccess.ts (which only hides the columns).
 --
 -- Read-only: changes nothing. A tile in the Hub is only half of access. Finance, CPS and
 -- Marketing also need their own live account, so both halves are returned and the page

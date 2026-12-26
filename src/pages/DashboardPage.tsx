@@ -58,8 +58,7 @@ export function DashboardPage() {
     { key: 'spend',     label: 'Project Spend', Icon: Wallet,        show: canViewFounderSpend(employee), onClick: () => navigate('/founder/spend') },
     { key: 'snags',     label: 'Snags',        Icon: Wrench,         show: canViewSnags(employee), onClick: () => navigate('/snags') },
     { key: 'command',   label: 'Command Center', Icon: Radar,        show: false, onClick: () => navigate('/command-center') },
-    { key: 'admin',     label: 'Admin',        Icon: Settings,       show: isAdmin, onClick: () => navigate('/admin/employees') },
-    { key: 'access',    label: 'All Users',    Icon: Users,          show: canViewUserAccess(employee), onClick: () => navigate('/admin/access') },
+    { key: 'employees', label: 'Employees',    Icon: Users,          show: isAdmin || canViewUserAccess(employee), onClick: () => navigate('/admin/employees') },
     { key: 'projects',  label: 'Projects',     Icon: FolderKanban,   show: isAdmin, onClick: () => navigate('/admin/projects') },
   ].filter((a) => a.show)
 
