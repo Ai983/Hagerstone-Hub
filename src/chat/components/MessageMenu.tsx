@@ -81,7 +81,7 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="p-0 gap-0 max-w-xs sm:max-w-sm overflow-hidden rounded-2xl">
+      <DialogContent className="p-0 gap-0 max-w-xs sm:max-w-sm max-h-[94dvh] overflow-y-auto rounded-2xl">
         <DialogTitle className="sr-only">{t('Message options')}</DialogTitle>
         <DialogDescription className="sr-only">{t('Choose what to do with this message')}</DialogDescription>
 

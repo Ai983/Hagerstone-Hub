@@ -78,6 +78,13 @@ test('message timing between two people', async ({ browser }) => {
     const openChat = Date.now() - t
     await row(b.page, ONE.name).click()
     await expect(composer(b.page)).toBeVisible()
+    // a chat with unread messages opens at the first unread one: go to the end on both screens
+    for (const p of [a.page, b.page]) {
+      await p.waitForTimeout(800)
+      const latest = p.getByLabel('Go to latest message')
+      if (await latest.isVisible()) await latest.click()
+      await expect(latest).toHaveCount(0)
+    }
     await watch(a.page)
     await watch(b.page)
 

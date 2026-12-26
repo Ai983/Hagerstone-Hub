@@ -97,6 +97,14 @@ for (const size of SIZES) {
       await inside(page, await bubble.boundingBox().then((b) => (b ? { ...b, height: 0, y: 0 } : b)), 'long message bubble')
       await noSidewaysScroll(page, 'chat with a very long word')
 
+      // the actions of a message (long press / right click) must fit as well
+      await bubble.click({ button: 'right' })
+      const menu = page.getByRole('dialog').last()
+      await expect(menu).toBeVisible()
+      await inside(page, await menu.boundingBox(), 'message actions')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
       // a tall message being typed must not push the box off the screen
       await composer(page).fill(Array.from({ length: 14 }, (_, i) => `line ${i + 1}`).join('\n'))
       await page.waitForTimeout(200)
@@ -188,6 +196,7 @@ test('emoji panel: pick emoji into the message, and they arrive', async ({ brows
     await composer(a.page).fill(mark + ' ')
     await a.page.getByLabel('Emoji', { exact: true }).click()
     await a.page.getByLabel('Emoji 😀', { exact: true }).click()
+    await a.page.getByRole('tab', { name: 'Hands and people' }).click()
     await a.page.getByLabel('Emoji 👍', { exact: true }).first().click()
     await expect(composer(a.page)).toHaveValue(`${mark} 😀👍`)
     await composer(a.page).press('Enter')

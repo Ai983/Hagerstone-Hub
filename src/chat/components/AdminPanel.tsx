@@ -99,7 +99,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { setAuditFor(null); onClose() } }}>
-      <DialogContent className="p-0 gap-0 max-w-2xl h-[90dvh] sm:h-[640px] flex flex-col overflow-hidden">
+      <DialogContent className="p-0 gap-0 max-w-2xl h-[90dvh] sm:h-[640px] max-h-[94dvh] flex flex-col overflow-hidden">
         <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center shrink-0">
           <DialogTitle className="text-[17px] font-medium text-white">{t('Chat admin')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('Superadmin only. Everything here is recorded.')}</DialogDescription>

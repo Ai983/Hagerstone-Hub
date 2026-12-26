@@ -33,7 +33,7 @@ export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { setAbout(null); onClose() } }}>
-      <DialogContent className="p-0 gap-0 max-w-md overflow-hidden">
+      <DialogContent className="p-0 gap-0 max-w-md max-h-[94dvh] overflow-y-auto">
         <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center">
           <DialogTitle className="text-[17px] font-medium text-white">{t('My profile')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('Your photo and "about" line are seen by everyone in the company chat.')}</DialogDescription>

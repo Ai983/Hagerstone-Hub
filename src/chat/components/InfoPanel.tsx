@@ -273,7 +273,7 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
 
       {/* Add members: pick people, then the question the admin is asked every time. */}
       <Dialog open={adding} onOpenChange={(o) => { if (!o && !busy) { setAdding(false); setAskHistory(false); setPicked([]) } }}>
-        <DialogContent className="p-0 gap-0 max-w-md h-[85dvh] sm:h-[600px] flex flex-col overflow-hidden">
+        <DialogContent className="p-0 gap-0 max-w-md h-[85dvh] sm:h-[600px] max-h-[94dvh] flex flex-col overflow-hidden">
           <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center shrink-0">
             <DialogTitle className="text-[17px] font-medium text-white">{t('Add members')}</DialogTitle>
             <DialogDescription className="text-xs text-white/80">{t('{n} selected', { n: picked.length })}</DialogDescription>
