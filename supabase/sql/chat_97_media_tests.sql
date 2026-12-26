@@ -168,6 +168,55 @@ DO $$ BEGIN
   PERFORM pg_temp.expect(NOT chat.media_can_write(current_setting('t.g') || '/' || gen_random_uuid() || '/x.jpg'), 'removed from the group: cannot upload');
 END $$;
 
+-- 4b. Profile photos and group photos ---------------------------------------------------------
+SELECT pg_temp.act('a');
+DO $$
+DECLARE mine text := 'profiles/' || current_setting('t.a') || '/' || replace(gen_random_uuid()::text, '-', '') || '.jpg'; j jsonb;
+BEGIN
+  PERFORM pg_temp.expect(chat.media_can_write(mine), 'a person can upload a photo into their own profile folder');
+  PERFORM pg_temp.expect(NOT chat.media_can_write('profiles/' || current_setting('t.b') || '/x.jpg'), 'but not into another person''s folder');
+  PERFORM pg_temp.expect(NOT chat.media_can_write('profiles/' || current_setting('t.a') || '/x.exe')
+                     AND NOT chat.media_can_write('profiles/' || current_setting('t.a') || '/x.pdf'), 'a profile photo must be a picture');
+  PERFORM pg_temp.expect(NOT chat.media_can_write('profiles/' || current_setting('t.a') || '/../' || current_setting('t.b') || '/x.jpg')
+                     AND NOT chat.media_can_write('profiles/' || current_setting('t.a') || '/sub/x.jpg'), 'no way out of the own folder');
+  j := chat.update_profile(p_about => '  At site until 6 pm  ', p_avatar_path => mine);
+  PERFORM pg_temp.expect(j->>'about' = 'At site until 6 pm' AND j->>'avatar_path' = mine, 'the photo and the about line are saved');
+  PERFORM set_config('t.photo', mine, false);
+  BEGIN
+    PERFORM chat.update_profile(p_avatar_path => 'profiles/' || current_setting('t.b') || '/x.jpg');
+    RAISE EXCEPTION 'TEST FAILED: used another person''s photo';
+  EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: another person''s photo cannot be set as one''s own'; END;
+END $$;
+SELECT pg_temp.act('c');
+DO $$ BEGIN
+  PERFORM pg_temp.expect(chat.media_can_read(current_setting('t.photo')), 'everyone in chat can see a profile photo');
+  PERFORM pg_temp.expect(EXISTS (SELECT 1 FROM jsonb_array_elements(chat.directory()) p
+                                  WHERE p->>'id' = current_setting('t.a') AND p->>'avatar_path' = current_setting('t.photo')),
+                         'the photo is in the directory other people load');
+END $$;
+SELECT pg_temp.act('a');
+DO $$ BEGIN
+  BEGIN
+    PERFORM chat.update_group(current_setting('t.g')::uuid, p_avatar_path => current_setting('t.g') || '/' || gen_random_uuid() || '/group-photo.jpg');
+    RAISE EXCEPTION 'TEST FAILED: an ordinary member changed the group photo';
+  EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: an ordinary member cannot change the group photo'; END;
+END $$;
+SELECT pg_temp.act('head');
+DO $$
+DECLARE p text := current_setting('t.g') || '/' || gen_random_uuid() || '/group-photo.jpg';
+BEGIN
+  PERFORM pg_temp.expect(chat.media_can_write(p), 'a group admin can upload a group photo');
+  PERFORM chat.update_group(current_setting('t.g')::uuid, p_avatar_path => p);
+  PERFORM pg_temp.expect((chat.get_conversation(current_setting('t.g')::uuid))->>'avatar_path' = p, 'the group photo is saved');
+  PERFORM pg_temp.expect(chat.media_can_read(p), 'members can see the group photo');
+  BEGIN
+    PERFORM chat.update_group(current_setting('t.g')::uuid, p_avatar_path => gen_random_uuid() || '/' || gen_random_uuid() || '/x.jpg');
+    RAISE EXCEPTION 'TEST FAILED: a file from another chat was used as the group photo';
+  EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: a file from another chat cannot be the group photo'; END;
+  PERFORM chat.update_group(current_setting('t.g')::uuid, p_avatar_path => '');
+  PERFORM pg_temp.expect((chat.get_conversation(current_setting('t.g')::uuid))->>'avatar_path' IS NULL, 'the group photo can be removed');
+END $$;
+
 -- 5. Read-only switch -----------------------------------------------------------------------
 RESET ROLE;
 UPDATE chat.settings SET value = '"read_only"' WHERE key = 'mode';

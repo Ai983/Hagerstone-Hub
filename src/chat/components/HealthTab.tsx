@@ -63,6 +63,8 @@ export function HealthTab() {
   if (pushTotal >= 20 && data.push_24h.failed / pushTotal > 0.2) problems.push(t('More than 1 in 5 notifications failed in the last day'))
   if (data.errors_24h >= 20) problems.push(t('{n} problems were reported by people\'s devices in the last day', { n: data.errors_24h }))
 
+  if (data.disk && data.disk.used_pct >= 70) problems.push(t('The server disk is {pct}% full ({free} GB free)', { pct: Math.round(data.disk.used_pct), free: Math.round(data.disk.free_gb) }))
+
   const tiles: [string, string][] = [
     [t('Messages today'), data.messages_today.toLocaleString('en-IN')],
     [t('Messages, 7 days'), data.messages_7d.toLocaleString('en-IN')],
@@ -74,6 +76,7 @@ export function HealthTab() {
     [t('Scheduled, waiting'), String(data.scheduled.waiting)],
     [t('Files stored'), formatBytes(data.files_bytes)],
     [t('Whole Hub database'), formatBytes(data.database_bytes)],
+    ...(data.disk ? [[t('Server disk used'), t('{pct}% ({free} GB free)', { pct: Math.round(data.disk.used_pct), free: Math.round(data.disk.free_gb) })] as [string, string]] : []),
   ]
 
   return (

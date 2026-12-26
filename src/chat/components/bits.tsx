@@ -1,5 +1,8 @@
 import { AlertCircle, Bot, Check, CheckCheck, Clock, Megaphone, Users } from 'lucide-react'
+import { useState } from 'react'
 import { colorFor, initials } from '../lib/format'
+import { useFileUrl } from '../lib/media'
+import { useChat } from '../lib/store'
 import type { Conversation, TickState } from '../types'
 import { t } from '../i18n'
 
@@ -9,16 +12,38 @@ export function Rich({ text, vars }: { text: string; vars?: Record<string, strin
   return <>{parts.map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))}</>
 }
 
-/** Round picture: initials for a person, an icon for a group. */
-export function Avatar({ id, name, size = 48, group, announce, bot }: {
+/**
+ * Round picture. A person's own photo if they set one (looked up by id), a group's photo
+ * when `path` is given; otherwise initials for a person and an icon for a group.
+ */
+export function Avatar({ id, name, size = 48, group, announce, bot, path }: {
   id: string | null | undefined
   name: string
   size?: number
   group?: boolean
   announce?: boolean
   bot?: boolean
+  /** a group's photo; a person's photo is found from their id */
+  path?: string | null
 }) {
+  const own = useChat((s) => (!group && !bot && id ? s.people[id]?.avatar_path ?? null : null))
+  const photo = path ?? own
+  const { url } = useFileUrl(photo ?? '', !!photo)
+  const [broken, setBroken] = useState<string | null>(null)
   const Icon = bot ? Bot : announce ? Megaphone : Users
+  if (photo && url && broken !== url) {
+    return (
+      <img
+        src={url}
+        alt=""
+        aria-hidden
+        draggable={false}
+        onError={() => setBroken(url)}
+        className="rounded-full object-cover shrink-0 select-none bg-[#dfe5e7]"
+        style={{ width: size, height: size }}
+      />
+    )
+  }
   return (
     <div
       aria-hidden
@@ -39,6 +64,7 @@ export function ConversationAvatar({ conv, title, size }: { conv: Conversation; 
       group={conv.type === 'group'}
       announce={conv.origin === 'auto_company'}
       bot={conv.origin === 'bot'}
+      path={conv.type === 'group' ? conv.avatar_path : undefined}
     />
   )
 }

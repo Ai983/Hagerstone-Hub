@@ -39,6 +39,10 @@ DECLARE
   m record;
   mem chat.members;
 BEGIN
+  -- A person's profile photo (profiles/<employee id>/<file>): anyone who can use chat may see it.
+  IF v_me IS NOT NULL AND p_path ~ '^profiles/[0-9a-f-]{36}/[^/]+$' THEN
+    RETURN true;
+  END IF;
   IF v_me IS NULL OR p_path IS NULL OR p_path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+$' THEN
     RETURN false;
   END IF;
@@ -86,6 +90,10 @@ DECLARE
   v_ext text;
   c chat.conversations;
 BEGIN
+  -- Own profile photo: only into one's own folder, only a picture, only while chat is on.
+  IF v_me IS NOT NULL AND p_path ~ ('^profiles/' || v_me::text || '/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$') THEN
+    RETURN chat._setting('mode', '"on"') #>> '{}' = 'on';
+  END IF;
   IF v_me IS NULL OR p_path IS NULL OR p_path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+$' OR p_path LIKE '%..%' THEN
     RETURN false;
   END IF;

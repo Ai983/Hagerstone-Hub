@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, AtSign, BellOff, BellRing, Languages, MessageSquarePlus, MoreVertical, Pin, Search, ShieldCheck, Smartphone, Star, WifiOff, X } from 'lucide-react'
+import { ArrowLeft, AtSign, BellOff, BellRing, Languages, MessageSquarePlus, MoreVertical, Pin, Search, ShieldCheck, Smartphone, Star, UserRound, WifiOff, X } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
@@ -18,7 +18,7 @@ function isMuted(c: Conversation): boolean {
   return !!c.muted_until && new Date(c.muted_until).getTime() > Date.now()
 }
 
-export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup, onStarred }: {
+export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup, onStarred, onProfile }: {
   activeId: string | null
   onOpen: (id: string) => void
   onNewChat: () => void
@@ -26,6 +26,7 @@ export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup
   onHome: () => void
   onSetup: () => void
   onStarred: () => void
+  onProfile: () => void
 }) {
   const lang = useLang()
   const convs = useChat((s) => s.convs)
@@ -100,6 +101,9 @@ export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem onSelect={onProfile}>
+              <UserRound size={16} className="mr-2" /> {t('My profile')}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={onStarred}>
               <Star size={16} className="mr-2" /> {t('Starred messages')}
             </DropdownMenuItem>

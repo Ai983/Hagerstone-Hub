@@ -205,6 +205,8 @@ export interface Health {
   errors_recent: { at: string; kind: string; detail: string | null; employee_id: string | null; device: string | null }[]
   jobs: { job: string; schedule: string; active: boolean; last_run: string | null; last_status: string | null; failures_24h: number }[]
   files_bytes: number
+  /** the server disk, measured every 30 minutes; null until the first report */
+  disk?: { used_pct: number; free_gb: number; total_gb: number; at: string } | null
   database_bytes: number
 }
 

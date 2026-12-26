@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { BarChart3, CheckCircle2, ClipboardCheck, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Reply, RotateCw, Star, StarOff, Trash2 } from 'lucide-react'
+import { BarChart3, CheckCircle2, ClipboardCheck, Copy, Forward, Info, Lock, Pencil, Pin, PinOff, Plus, Reply, RotateCw, Star, StarOff, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { api } from '../lib/api'
 import { personName, timeShort } from '../lib/format'
@@ -8,6 +8,7 @@ import { useNow } from '../lib/hooks'
 import { closePoll, deleteMessage, discardFailed, pinMessage, reactTo, requestAck, retryFailed, toggleStar, useChat } from '../lib/store'
 import type { Conversation, Message, MessageInfoRow, Person } from '../types'
 import { Avatar, Spinner } from './bits'
+import { EmojiPanel } from './EmojiPanel'
 import { t } from '../i18n'
 
 const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']
@@ -32,6 +33,7 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
   const [step, setStep] = useState<Step>('menu')
   const [info, setInfo] = useState<MessageInfoRow[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const [moreEmoji, setMoreEmoji] = useState(false)
 
   const now = useNow()
 
@@ -111,6 +113,21 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
                         {e}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      aria-label={t('More reactions')}
+                      aria-expanded={moreEmoji}
+                      disabled={busy}
+                      onClick={() => setMoreEmoji((o) => !o)}
+                      className={`h-10 w-10 rounded-full flex items-center justify-center text-[#54656f] hover:bg-[#f0f2f5] ${moreEmoji ? 'bg-[#f0f2f5]' : ''}`}
+                    >
+                      <Plus size={22} />
+                    </button>
+                  </div>
+                )}
+                {live && writable && moreEmoji && (
+                  <div className="px-3 pb-2">
+                    <EmojiPanel height={200} onPick={(e) => run(() => reactTo(msg, e))} />
                   </div>
                 )}
                 {live && writable && (

@@ -99,13 +99,18 @@ export const api = {
   leaveGroup: (id: string) => rpc<null>('leave_group', { p_conversation: id }),
   setMemberRole: (id: string, employee: string, role: 'admin' | 'member') =>
     rpc<null>('set_member_role', { p_conversation: id, p_employee: employee, p_role: role }),
-  updateGroup: (id: string, patch: { title?: string; description?: string; onlyAdminsPost?: boolean }) =>
+  /** avatarPath: a path sets the photo, '' removes it, leaving it out keeps it. */
+  updateGroup: (id: string, patch: { title?: string; description?: string; onlyAdminsPost?: boolean; avatarPath?: string }) =>
     rpc<null>('update_group', {
       p_conversation: id,
       p_title: patch.title ?? null,
       p_description: patch.description ?? null,
       p_only_admins_post: patch.onlyAdminsPost ?? null,
+      p_avatar_path: patch.avatarPath ?? null,
     }),
+  /** The person's own "about" line and photo. '' removes; leaving one out keeps it. */
+  updateProfile: (patch: { about?: string; avatarPath?: string }) =>
+    rpc<Bootstrap['profile']>('update_profile', { p_about: patch.about ?? null, p_avatar_path: patch.avatarPath ?? null }),
   setChatPrefs: (id: string, patch: { mutedUntil?: string; unmute?: boolean; pinned?: boolean; archived?: boolean; clear?: boolean }) =>
     rpc<Conversation>('set_chat_prefs', {
       p_conversation: id,

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { BarChart3, Camera, Check, Clock, FileText, Image as ImageIcon, Mic, Paperclip, Pencil, Reply, SendHorizontal, Users, X } from 'lucide-react'
+import { BarChart3, Camera, Check, Clock, FileText, Image as ImageIcon, Mic, Paperclip, Pencil, Reply, SendHorizontal, Smile, Users, X } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import { conversationTitle, extractMentions, mentionQueryAt, personName, previewText, type MentionCandidate } from '../lib/format'
 import { editMessage, sendText, useChat } from '../lib/store'
 import type { Prepared } from '../lib/media'
 import type { Conversation, Message } from '../types'
 import { Avatar } from './bits'
+import { EmojiPanel } from './EmojiPanel'
 import { ScheduleDialog } from './ScheduleDialog'
 import { VoiceRecorder } from './VoiceRecorder'
 import { t } from '../i18n'
@@ -47,6 +48,22 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
   const pickCamera = useRef<HTMLInputElement>(null)
   const [recording, setRecording] = useState(false)
   const [scheduling, setScheduling] = useState(false)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  /** Puts an emoji where the typing position is, and keeps the position right after it. */
+  const insertEmoji = (emoji: string) => {
+    const el = ref.current
+    const from = el ? el.selectionStart : text.length
+    const to = el ? el.selectionEnd : from
+    const next = text.slice(0, from) + emoji + text.slice(to)
+    if (next.length > maxChars) return
+    setText(next)
+    setCaret(from + emoji.length)
+    if (!editing) drafts.set(conv.id, next)
+    requestAnimationFrame(() => {
+      if (!isTouch()) el?.focus() // on a phone this would pop the keyboard over the panel
+      el?.setSelectionRange(from + emoji.length, from + emoji.length)
+    })
+  }
   const pickedFiles = (e: React.ChangeEvent<HTMLInputElement>, asDocument: boolean) => {
     const files = [...(e.target.files ?? [])]
     e.target.value = '' // so choosing the same file again still counts as a change
@@ -222,6 +239,8 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
       <input ref={pickDocument} type="file" multiple hidden data-testid="pick-document" onChange={(e) => pickedFiles(e, true)} />
       <input ref={pickCamera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickedFiles(e, false)} />
 
+      {emojiOpen && <div className="mb-1.5"><EmojiPanel onPick={insertEmoji} /></div>}
+
       <div className="flex items-end gap-1.5">
         {!editing && (
           <DropdownMenu>
@@ -251,7 +270,18 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <div className="flex-1 rounded-3xl bg-white px-4 py-2 min-h-[42px] flex">
+        <div className="flex-1 rounded-3xl bg-white pl-2 pr-4 py-2 min-h-[42px] flex items-end gap-1">
+          <button
+            type="button"
+            aria-label={emojiOpen ? t('Close emoji') : t('Emoji')}
+            title={t('Emoji')}
+            aria-expanded={emojiOpen}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setEmojiOpen((o) => !o)}
+            className={`h-[26px] w-[30px] shrink-0 rounded-full flex items-center justify-center ${emojiOpen ? 'text-[#00a884]' : 'text-[#54656f]'}`}
+          >
+            <Smile size={22} />
+          </button>
           <textarea
             ref={ref}
             rows={1}

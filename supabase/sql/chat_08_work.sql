@@ -897,7 +897,9 @@ BEGIN
     'files_bytes', (SELECT COALESCE(sum(x.size_bytes), 0)
                       FROM (SELECT DISTINCT ON (a.storage_path) a.size_bytes FROM chat.attachments a
                              ORDER BY a.storage_path) x),
-    'database_bytes', pg_catalog.pg_database_size(pg_catalog.current_database()));
+    'database_bytes', pg_catalog.pg_database_size(pg_catalog.current_database()),
+    -- measured on the server every 30 minutes (chat_10_disk.sql); null until the first report
+    'disk', chat._setting('disk', 'null'));
 END $$;
 
 -- ─────────────────────────────────────────────────────────────────────────────

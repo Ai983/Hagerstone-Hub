@@ -10,6 +10,7 @@ import { ConversationView } from './components/ConversationView'
 import { DeviceSetup } from './components/DeviceSetup'
 import { InfoPanel } from './components/InfoPanel'
 import { NewChat } from './components/NewChat'
+import { ProfileDialog } from './components/ProfileDialog'
 import { StarredDialog } from './components/StarredDialog'
 import { Welcome } from './components/Welcome'
 import { useLang } from './i18n'
@@ -34,6 +35,7 @@ export default function ChatPage() {
   const [adminOpen, setAdminOpen] = useState(false)
   const [setupOpen, setSetupOpen] = useState(false)
   const [starredOpen, setStarredOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   // every chat screen is drawn again when the language is changed
   const lang = useLang()
   const access = useAccess()
@@ -80,6 +82,7 @@ export default function ChatPage() {
       onHome={() => navigate('/dashboard')}
       onSetup={() => setSetupOpen(true)}
       onStarred={() => setStarredOpen(true)}
+      onProfile={() => setProfileOpen(true)}
     />
   )
   const info = showInfo ? <InfoPanel id={id} onClose={() => setInfoFor(null)} onOpenChat={open} /> : null
@@ -109,6 +112,7 @@ export default function ChatPage() {
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} onOpened={open} />
       <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onOpenChat={open} />
       <DeviceSetup open={setupOpen} onClose={() => setSetupOpen(false)} />
+      <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} />
       {starredOpen && (
         <StarredDialog
           onClose={() => setStarredOpen(false)}

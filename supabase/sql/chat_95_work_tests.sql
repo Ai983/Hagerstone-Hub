@@ -505,6 +505,36 @@ BEGIN
   PERFORM pg_temp.expect((SELECT count(*) FROM chat.client_errors WHERE employee_id = pg_temp.id('a')) = 30, 'one person cannot flood the problem list');
 END $$;
 
+-- 11b. Disk space watch ----------------------------------------------------------------------
+RESET ROLE;
+DO $$
+DECLARE j jsonb; n0 int; n1 int; sa uuid := pg_temp.id('sa');
+BEGIN
+  DELETE FROM chat.settings WHERE key = 'disk';
+  SELECT count(*) INTO n0 FROM chat.messages m JOIN chat.conversations c ON c.id = m.conversation_id
+   WHERE c.origin = 'bot' AND c.origin_key = sa::text AND m.bot_name = 'Server watch';
+  j := chat._disk_report(41.5, 97.0, 166.0);
+  PERFORM pg_temp.expect((j->>'alerted')::int = 0, 'disk at 41%: no alert');
+  PERFORM pg_temp.expect((chat._setting('disk', 'null')->>'used_pct')::numeric = 41.5, 'the disk figures are stored for the Health screen');
+  j := chat._disk_report(72.0, 46.0, 166.0);
+  PERFORM pg_temp.expect((j->>'alerted')::int >= 1, 'disk at 72%: the superadmins are told');
+  SELECT count(*) INTO n1 FROM chat.messages m JOIN chat.conversations c ON c.id = m.conversation_id
+   WHERE c.origin = 'bot' AND c.origin_key = sa::text AND m.bot_name = 'Server watch';
+  PERFORM pg_temp.expect(n1 = n0 + 1, 'the alert arrives in the superadmin''s Hub alerts chat');
+  j := chat._disk_report(73.0, 45.0, 166.0);
+  PERFORM pg_temp.expect((j->>'alerted')::int = 0, 'no second alert within a day');
+  BEGIN
+    PERFORM chat._disk_report(140, 1, 1);
+    RAISE EXCEPTION 'TEST FAILED: impossible disk figure accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: an impossible disk figure is refused'; END;
+  PERFORM pg_temp.expect(NOT has_function_privilege('authenticated', 'chat._disk_report(numeric, numeric, numeric)', 'EXECUTE'),
+                         'a browser cannot report disk figures');
+END $$;
+SELECT pg_temp.act('sa');
+DO $$ BEGIN
+  PERFORM pg_temp.expect((chat.admin_health()->'disk'->>'used_pct')::numeric = 73.0, 'the Health screen gets the latest disk figure');
+END $$;
+
 -- 12. With no login --------------------------------------------------------------------------
 RESET ROLE;
 SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);

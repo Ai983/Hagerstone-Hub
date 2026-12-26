@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { BellOff, Check, LogOut, MessageSquare, Pencil, ShieldCheck, UserMinus, UserPlus, X } from 'lucide-react'
+import { BellOff, Camera, Check, LogOut, MessageSquare, Pencil, ShieldCheck, UserMinus, UserPlus, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
@@ -11,7 +11,7 @@ import type { RoleId } from '../../types'
 import { api } from '../lib/api'
 import { conversationTitle, lastSeenText, personName } from '../lib/format'
 import { useGroupMembers, useNow } from '../lib/hooks'
-import { setChatPrefs, startDm, useChat } from '../lib/store'
+import { setChatPrefs, setGroupPhoto, startDm, useChat } from '../lib/store'
 import { Avatar, ConversationAvatar, IconButton, Spinner } from './bits'
 import { PeoplePicker } from './PeoplePicker'
 import { t } from '../i18n'
@@ -40,6 +40,7 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
   const [picked, setPicked] = useState<string[]>([])
   const [askHistory, setAskHistory] = useState(false)
   const [busy, setBusy] = useState(false)
+  const pickPhoto = useRef<HTMLInputElement>(null)
   const now = useNow()
 
   if (!conv) return null
@@ -81,7 +82,39 @@ export function InfoPanel({ id, onClose, onOpenChat }: {
 
       <div className="flex-1 overflow-y-auto">
         <section className="bg-white flex flex-col items-center px-6 py-6 mb-2.5">
-          <ConversationAvatar conv={conv} title={name} size={120} />
+          <div className="relative">
+            <ConversationAvatar conv={conv} title={name} size={120} />
+            {conv.type === 'group' && conv.can_manage && conv.origin !== 'bot' && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={t('Change group photo')}
+                  onClick={() => pickPhoto.current?.click()}
+                  className="absolute bottom-0 right-0 h-10 w-10 rounded-full bg-[#00a884] text-white flex items-center justify-center shadow disabled:opacity-60"
+                >
+                  <Camera size={18} />
+                </button>
+                <input
+                  ref={pickPhoto}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  data-testid="pick-group-photo"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (file) void run(() => setGroupPhoto(id, file), t('Group photo updated'))
+                  }}
+                />
+              </>
+            )}
+          </div>
+          {conv.type === 'group' && conv.can_manage && conv.avatar_path && (
+            <button type="button" disabled={busy} onClick={() => void run(() => setGroupPhoto(id, null), t('Group photo removed'))} className="mt-2 text-sm text-[#ea0038] disabled:opacity-60">
+              {t('Remove photo')}
+            </button>
+          )}
           {renaming ? (
             <form
               className="flex items-center gap-2 mt-4 w-full"

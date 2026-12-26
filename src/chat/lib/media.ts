@@ -123,6 +123,38 @@ async function preparePhoto(file: File): Promise<{ blob: Blob; w: number; h: num
   }
 }
 
+const AVATAR_SIDE = 320
+
+/** A square 320 px JPEG cut from the middle of a picture, for a profile or group photo. Null when the browser cannot draw the file. */
+export async function prepareAvatar(file: File): Promise<Blob | null> {
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    return null
+  }
+  try {
+    const side = Math.min(bitmap.width, bitmap.height)
+    const canvas = document.createElement('canvas')
+    canvas.width = AVATAR_SIDE
+    canvas.height = AVATAR_SIDE
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, AVATAR_SIDE, AVATAR_SIDE)
+    ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE)
+    return await canvasBlob(canvas, 'image/jpeg', 0.85)
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** Stores a profile or group photo. The server decides whether this person may put a file at that path. */
+export async function uploadAvatar(path: string, blob: Blob): Promise<void> {
+  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' })
+  if (error) throw new ChatError('The photo could not be saved. Try again.', undefined, false)
+  rememberLocal(path, blob)
+}
+
 /** Size, length and a first-frame preview of a video. Any of them may be missing. */
 function probeVideo(url: string): Promise<{ w: number | null; h: number | null; ms: number | null; thumb: string | null }> {
   return new Promise((resolve) => {

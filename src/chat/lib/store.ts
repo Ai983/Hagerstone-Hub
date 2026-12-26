@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { api, type ChatError } from './api'
 import { outbox } from './outbox'
 import { resetTyping } from './typing'
-import { abortUpload, rememberLocal, resetMedia, uploadFile, type Prepared } from './media'
+import { abortUpload, prepareAvatar, rememberLocal, resetMedia, uploadAvatar, uploadFile, type Prepared } from './media'
 import { clearNotifications, syncPush } from './push'
 import { t } from '../i18n'
 import {
@@ -718,6 +718,41 @@ export async function deleteMessage(m: Message, forEveryone: boolean): Promise<v
 
 export async function reactTo(m: Message, emoji: string | null): Promise<void> {
   onReaction(m.conversation_id, m.id, await api.react(m.id, emoji))
+}
+
+async function avatarBlob(file: File): Promise<Blob> {
+  const blob = await prepareAvatar(file)
+  if (!blob) throw new Error('This picture cannot be used. Choose a JPG or PNG photo.')
+  return blob
+}
+
+/** The person's own photo. null removes it. Files are never replaced, so every photo gets a new name. */
+export async function setMyPhoto(file: File | null): Promise<void> {
+  const me = state.me
+  if (!me) return
+  let path = ''
+  if (file) {
+    path = `profiles/${me}/${crypto.randomUUID()}.jpg`
+    await uploadAvatar(path, await avatarBlob(file))
+  }
+  await api.updateProfile({ avatarPath: path })
+  await refreshPeople()
+}
+
+export async function setMyAbout(about: string): Promise<void> {
+  await api.updateProfile({ about })
+  await refreshPeople()
+}
+
+/** A group's photo (group admins only; the server checks). null removes it. */
+export async function setGroupPhoto(id: string, file: File | null): Promise<void> {
+  let path = ''
+  if (file) {
+    path = `${id}/${crypto.randomUUID()}/group-photo.jpg`
+    await uploadAvatar(path, await avatarBlob(file))
+  }
+  await api.updateGroup(id, { avatarPath: path })
+  patchConv(await api.getConversation(id))
 }
 
 export async function setChatPrefs(id: string, patch: Parameters<typeof api.setChatPrefs>[1]): Promise<void> {
