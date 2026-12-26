@@ -155,15 +155,22 @@ export function EmployeesPage() {
 
   const deactivateMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('employees').update({ is_active: false }).eq('id', id)
+      // Closes the Hub, Finance and CPS and blocks the login (supabase/sql/set_employee_active.sql).
+      const { error } = await supabase.rpc('set_employee_active', { p_employee_id: id, p_active: false })
       if (error) throw error
     },
     onSuccess: () => {
-      toast.success('Employee deactivated')
+      toast.success('Deactivated: login blocked and all access closed')
       reload()
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to deactivate'),
   })
+
+  const deactivate = (p: Person) => {
+    const ask = `${p.active ? 'Deactivate' : 'Close all access for'} ${p.name}?\n\n`
+      + `This blocks the login ${p.email} and closes the Hub, Finance, CPS and every other system. Records are kept.`
+    if (confirm(ask)) deactivateMutation.mutate(p.id)
+  }
 
   // Newest first, as Employee Management always was. The founder has no employee
   // records loaded, so that view keeps the database order (employee code).
@@ -216,20 +223,23 @@ export function EmployeesPage() {
         <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => navigate(`/admin/employees/${emp.id}/edit`)}>
           <Edit size={12} className="mr-1.5" /> Edit
         </Button>
-        <Button
-          variant="ghost" size="sm" className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700"
-          onClick={() => sendOnboardingMutation.mutate(emp)}
-          disabled={sendOnboardingMutation.isPending}
-        >
-          <Send size={12} className="mr-1.5" /> {emp.onboarded_at ? 'Resend' : 'Send Invite'}
-        </Button>
-        {emp.is_active && emp.role !== 'admin' && (
+        {emp.is_active && (
+          <Button
+            variant="ghost" size="sm" className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700"
+            onClick={() => sendOnboardingMutation.mutate(emp)}
+            disabled={sendOnboardingMutation.isPending}
+          >
+            <Send size={12} className="mr-1.5" /> {emp.onboarded_at ? 'Resend' : 'Send Invite'}
+          </Button>
+        )}
+        {(emp.is_active || p.problems.length > 0) && emp.role !== 'admin' && emp.role !== 'founder' && (
           <Button
             variant="ghost" size="sm" className="h-7 px-2 text-xs text-red-600 hover:text-red-700"
-            aria-label={`Deactivate ${emp.name}`}
-            onClick={() => { if (confirm(`Deactivate ${emp.name}?`)) deactivateMutation.mutate(emp.id) }}
+            aria-label={`${emp.is_active ? 'Deactivate' : 'Close access for'} ${emp.name}`}
+            onClick={() => deactivate(p)}
+            disabled={deactivateMutation.isPending}
           >
-            <UserX size={12} className="mr-1.5" /> Deactivate
+            <UserX size={12} className="mr-1.5" /> {emp.is_active ? 'Deactivate' : 'Close access'}
           </Button>
         )}
       </div>

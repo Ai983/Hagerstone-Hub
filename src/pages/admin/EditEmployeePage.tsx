@@ -45,7 +45,7 @@ type FormData = z.infer<typeof schema>
 // 'none' = no access (Radix Select disallows empty value); mapped to null on save.
 const FINANCE_ROLE_OPTS: [string, string][] = [
   ['none', 'No access'], ['employee', 'Employee'], ['approver_s1', 'S1 approver'], ['approver_s2', 'S2 approver'],
-  ['finance', 'Finance'], ['manager', 'Manager'], ['head', 'Head'], ['founder', 'Founder'],
+  ['finance', 'Finance'], ['manager', 'Manager'], ['head', 'Head'], ['founder', 'Founder'], ['admin', 'Admin (all stages)'],
 ]
 const CPS_ROLE_OPTS: [string, string][] = [
   ['none', 'No access'], ['requestor', 'Requestor'], ['procurement_head', 'Procurement Head'], ['management', 'Management'],
@@ -139,7 +139,11 @@ export function EditEmployeePage() {
     }
   }, [employee, moduleAccess, sites, moduleAccessLoaded, reset])
 
+  // The Select sends an empty value once while the loaded person is being filled in. Taking it
+  // as a choice cleared the role, and Save then did nothing. No option is ever empty, so every
+  // Select on this form ignores it.
   const handleRoleChange = (role: RoleId) => {
+    if (!role) return
     setValue('role', role)
     const defaults = ROLE_DEFAULT_MODULES[role]
     setValue('module_access', MODULE_REGISTRY.map(m => ({
@@ -164,13 +168,20 @@ export function EditEmployeePage() {
           cps_role: data.cps_role === 'none' ? null : data.cps_role,
           cps_active: data.cps_active,
           cps_link_email: data.cps_link_email || null,
-          is_active: data.is_active,
           snag_viewer: data.snag_viewer,
           snag_owner: data.snag_owner,
           snag_notify: data.snag_notify,
         })
         .eq('id', id)
       if (empError) throw empError
+
+      // Status goes through set_employee_active, which also blocks / unblocks the login.
+      // Inactive closes every system, so the syncs below must not run and reopen them.
+      if (!data.is_active) {
+        const { error } = await supabase.rpc('set_employee_active', { p_employee_id: id, p_active: false })
+        if (error) throw error
+        return
+      }
 
       // Sync module flags AND provision/deactivate the user's CPS/Finance
       // profile rows under their shared auth identity (same login everywhere).
@@ -196,6 +207,11 @@ export function EditEmployeePage() {
         p_home_site_id: site?.id ?? null,
       })
       if (provErr) throw provErr
+
+      if (!employee?.is_active) {
+        const { error } = await supabase.rpc('set_employee_active', { p_employee_id: id, p_active: true })
+        if (error) throw error
+      }
     },
     onSuccess: () => {
       toast.success('Employee updated successfully')
@@ -286,7 +302,7 @@ export function EditEmployeePage() {
                       <Switch
                         checked={field.value}
                         onCheckedChange={field.onChange}
-                        disabled={employee?.role === 'admin'}
+                        disabled={employee?.role === 'admin' || employee?.role === 'founder'}
                       />
                       <span className="text-sm text-stone-600">
                         {field.value ? 'Active' : 'Inactive'}
@@ -339,7 +355,7 @@ export function EditEmployeePage() {
                 name="staff_type"
                 control={control}
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => v && field.onChange(v)}>
                     <SelectTrigger>
                       <SelectValue placeholder="Office / Site / Both" />
                     </SelectTrigger>
@@ -360,7 +376,7 @@ export function EditEmployeePage() {
                 name="site_id"
                 control={control}
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => v && field.onChange(v)}>
                     <SelectTrigger>
                       <SelectValue placeholder="Where they report" />
                     </SelectTrigger>
@@ -395,7 +411,7 @@ export function EditEmployeePage() {
                   )} />
                 </div>
                 <Controller name="finance_role" control={control} render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => v && field.onChange(v)}>
                     <SelectTrigger><SelectValue placeholder="No access" /></SelectTrigger>
                     <SelectContent>
                       {FINANCE_ROLE_OPTS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
@@ -416,7 +432,7 @@ export function EditEmployeePage() {
                   )} />
                 </div>
                 <Controller name="cps_role" control={control} render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
+                  <Select value={field.value} onValueChange={(v) => v && field.onChange(v)}>
                     <SelectTrigger><SelectValue placeholder="No access" /></SelectTrigger>
                     <SelectContent>
                       {CPS_ROLE_OPTS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
