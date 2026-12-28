@@ -37,6 +37,8 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
   const me = useChat((s) => s.me) ?? ''
   const people = useChat((s) => s.people)
   const maxChars = useChat((s) => s.boot?.max_body_chars) ?? 8000
+  // polls are made by superadmins and chat admins only; everyone can vote
+  const workTools = useChat((s) => s.boot?.role === 'superadmin' || s.boot?.role === 'admin')
   const [text, setText] = useState(() => drafts.get(conv.id) ?? '')
   const [caret, setCaret] = useState(0)
   const [picked, setPicked] = useState<MentionCandidate[]>([])
@@ -261,9 +263,11 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
               <DropdownMenuItem onSelect={() => pickDocument.current?.click()}>
                 <FileText size={18} className="mr-2 text-[#7f66ff]" /> {t('Document')}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onPoll}>
-                <BarChart3 size={18} className="mr-2 text-[#ffa800]" /> {t('Poll')}
-              </DropdownMenuItem>
+              {workTools && (
+                <DropdownMenuItem onSelect={onPoll}>
+                  <BarChart3 size={18} className="mr-2 text-[#ffa800]" /> {t('Poll')}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => setScheduling(true)}>
                 <Clock size={18} className="mr-2 text-[#00a884]" /> {t('Schedule message')}
               </DropdownMenuItem>
@@ -306,7 +310,7 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
                 onFiles(files, false)
               }
             }}
-            className="flex-1 resize-none bg-transparent outline-none text-[15px] leading-[22px] text-[#111b21] placeholder:text-[#667781]"
+            className="flex-1 min-w-0 resize-none bg-transparent outline-none text-[15px] leading-[22px] text-[#111b21] placeholder:text-[#667781]"
           />
         </div>
         {!text.trim() && !editing ? (

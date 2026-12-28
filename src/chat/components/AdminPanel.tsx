@@ -20,11 +20,12 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'private', label: 'Private chats' },
   { key: 'log', label: 'Audit log' },
 ]
-const GROUP_SECTIONS: { label: string; origins: string[]; byName: boolean }[] = [
+/** fold: groups nobody is in yet are kept folded away until asked for (the 50 ready-made project groups). */
+const GROUP_SECTIONS: { label: string; origins: string[]; byName: boolean; fold?: boolean }[] = [
   { label: 'Company', origins: ['auto_company'], byName: false },
   { label: 'Teams', origins: ['auto_team'], byName: true },
   { label: 'Groups made by people', origins: ['manual'], byName: false },
-  { label: 'Projects', origins: ['auto_project'], byName: true },
+  { label: 'Projects', origins: ['auto_project'], byName: true, fold: true },
 ]
 const MODES: { value: string; label: string; note: string }[] = [
   { value: 'on', label: 'On', note: 'Normal use.' },
@@ -70,6 +71,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [groupQuery, setGroupQuery] = useState('')
+  const [showEmpty, setShowEmpty] = useState(false)
 
   const load = useCallback(() => {
     api.adminOverview().then(setData).catch((e: Error) => toast.error(t(e.message)))
@@ -104,12 +106,13 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose() } }}>
-      <DialogContent className="p-0 gap-0 max-w-2xl h-[90dvh] sm:h-[640px] max-h-[94dvh] flex flex-col overflow-hidden">
-        <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center shrink-0">
+      <DialogContent className="hs-sheet hs-green p-0 gap-0 max-w-2xl h-[90dvh] sm:h-[640px] max-h-[94dvh] flex flex-col overflow-hidden">
+        <div className="bg-[#008069] text-white pl-4 pr-12 py-2 min-h-14 flex flex-col justify-center shrink-0">
           <DialogTitle className="text-[17px] font-medium text-white">{t('Chat admin')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('Superadmin only. Everything here is recorded.')}</DialogDescription>
         </div>
-        <div className="flex gap-1 px-2 border-b border-[#e9edef] overflow-x-auto shrink-0" role="tablist">
+        {/* every tab is visible at once: on a phone they wrap onto a second line, nothing is hidden off the side */}
+        <div className="flex flex-wrap gap-1.5 px-3 py-2.5 border-b border-[#e9edef] shrink-0" role="tablist">
           {TABS.map((tb) => (
             <button
               key={tb.key}
@@ -117,27 +120,27 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
               role="tab"
               aria-selected={tab === tb.key}
               onClick={() => setTab(tb.key)}
-              className={`shrink-0 px-3 py-2.5 text-sm border-b-2 ${tab === tb.key ? 'border-[#00a884] text-[#008069] font-medium' : 'border-transparent text-[#54656f]'}`}
+              className={`rounded-full px-3 h-8 text-[13px] leading-none whitespace-nowrap ${tab === tb.key ? 'bg-[#008069] text-white font-medium' : 'bg-[#f0f2f5] text-[#3b4a54]'}`}
             >
               {t(tb.label)}
             </button>
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {!data && <div className="flex justify-center py-10"><Spinner /></div>}
 
           {data && tab === 'overview' && (
-            <div className="p-5 space-y-6">
-              <div className="grid grid-cols-3 gap-3">
+            <div className="p-4 sm:p-5 space-y-6">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 {[
                   ['Messages today', data.totals.messages_today],
                   ['Messages in total', data.totals.messages],
                   ['People active today', data.totals.active_today],
                 ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl bg-[#f0f2f5] p-3">
-                    <div className="text-2xl font-semibold text-[#111b21] tabular-nums">{Number(value).toLocaleString('en-IN')}</div>
-                    <div className="text-xs text-[#667781]">{t(String(label))}</div>
+                  <div key={label} className="rounded-xl bg-[#f0f2f5] p-2.5 sm:p-3 min-w-0">
+                    <div className="text-xl sm:text-2xl font-semibold text-[#111b21] tabular-nums truncate">{Number(value).toLocaleString('en-IN')}</div>
+                    <div className="text-xs text-[#667781] break-words">{t(String(label))}</div>
                   </div>
                 ))}
               </div>
@@ -209,7 +212,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search name')} aria-label={t('Search people')} className="w-full rounded-lg bg-[#f0f2f5] px-3 h-9 text-sm outline-none" />
               </div>
               {staff.map((p) => (
-                <div key={p.id} className="flex items-center gap-3 px-5 py-2">
+                <div key={p.id} className="flex items-center gap-3 px-4 sm:px-5 py-2">
                   <Avatar id={p.id} name={p.name} size={36} />
                   <div className="flex-1 min-w-0">
                     <div className="text-sm text-[#111b21] truncate">{p.name}{p.id === me ? t(' (you)') : ''}</div>
@@ -223,7 +226,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                       const v = e.target.value
                       void run(() => api.setUserRole(p.id, v as Exclude<ChatRole, 'none'>), 'Role updated').then(() => refreshPeople())
                     }}
-                    className="rounded-md border border-[#d1d7db] text-sm h-8 px-2 bg-white"
+                    className="shrink-0 max-w-[46%] rounded-md border border-[#d1d7db] text-sm h-9 px-2 bg-white"
                   >
                     <option value="superadmin">{t('Superadmin')}</option>
                     <option value="admin">{t('Admin')}</option>
@@ -236,8 +239,8 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
 
           {data && tab === 'groups' && (
             <div>
-              <div className="flex items-center gap-2 px-5 py-3">
-                <input value={groupQuery} onChange={(e) => setGroupQuery(e.target.value)} placeholder={t('Search group')} aria-label={t('Search groups')} className="flex-1 rounded-lg bg-[#f0f2f5] px-3 h-9 text-sm outline-none" />
+              <div className="flex items-center gap-2 px-3 sm:px-5 py-3">
+                <input value={groupQuery} onChange={(e) => setGroupQuery(e.target.value)} placeholder={t('Search group')} aria-label={t('Search groups')} className="flex-1 min-w-0 rounded-lg bg-[#f0f2f5] px-3 h-9 text-sm outline-none" />
                 <button
                   type="button"
                   disabled={busy}
@@ -262,10 +265,26 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                   .filter((g) => section.origins.includes(g.origin) && (!q || g.title.toLowerCase().includes(q)))
                   .sort((a, b) => (section.byName ? a.title.localeCompare(b.title) : 0))
                 if (rows.length === 0) return null
+                // Ready-made groups nobody is in yet stay folded away, so the list shows the groups in use.
+                const empty = section.fold && !q ? rows.filter((g) => g.members === 0) : []
+                const shown = showEmpty || empty.length === 0 ? rows : rows.filter((g) => g.members > 0)
                 return (
                   <section key={section.label}>
-                    <h3 className="px-5 pt-3 pb-1 text-xs font-medium text-[#008069] uppercase tracking-wide">{t(section.label)} ({rows.length})</h3>
-                    {rows.map((g) => (
+                    <h3 className="px-5 pt-3 pb-1 text-xs font-medium text-[#008069] uppercase tracking-wide">{t(section.label)} ({shown.length})</h3>
+                    {empty.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={showEmpty}
+                        onClick={() => setShowEmpty((o) => !o)}
+                        className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[#f5f6f6]"
+                      >
+                        <span className="flex-1 min-w-0 text-sm text-[#54656f]">
+                          {t('{n} project groups are ready but empty. Staff do not see them.', { n: empty.length })}
+                        </span>
+                        <span className="shrink-0 text-sm font-medium text-[#008069]">{showEmpty ? t('Hide') : t('Show')}</span>
+                      </button>
+                    )}
+                    {shown.map((g) => (
                       <button key={g.id} type="button" onClick={() => { onOpenChat(g.id); onClose() }} className="w-full flex items-center gap-3 px-5 py-2.5 text-left hover:bg-[#f5f6f6]">
                         <Avatar id={g.id} name={g.title} size={40} group />
                         <div className="flex-1 min-w-0">
@@ -274,7 +293,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                             {g.members === 0 ? t('No members yet. Open to add people.') : g.members === 1 ? t('1 member') : t('{n} members', { n: g.members })}
                           </div>
                         </div>
-                        <span className="text-xs text-[#667781]">{g.last_message_at ? listTime(g.last_message_at) : ''}</span>
+                        <span className="shrink-0 text-xs text-[#667781]">{g.members > 0 && g.last_message_at ? listTime(g.last_message_at) : ''}</span>
                       </button>
                     ))}
                   </section>

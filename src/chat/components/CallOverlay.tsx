@@ -1,5 +1,5 @@
-import { ChevronDown, Maximize2, Mic, MicOff, Phone, PhoneOff } from 'lucide-react'
-import { answerCall, declineCall, hangUp, setMinimised, toggleMute, useCall } from '../lib/call'
+import { ChevronDown, Maximize2, Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX } from 'lucide-react'
+import { answerCall, declineCall, hangUp, setMinimised, toggleMute, toggleSpeaker, unblockSound, useCall } from '../lib/call'
 import { callLength, personName } from '../lib/format'
 import { useNow } from '../lib/hooks'
 import { useChat } from '../lib/store'
@@ -21,6 +21,11 @@ export default function CallOverlay() {
   const connected = useCall((s) => s.connected)
   const reconnecting = useCall((s) => s.reconnecting)
   const note = useCall((s) => s.note)
+  const speaker = useCall((s) => s.speaker)
+  const canSpeaker = useCall((s) => s.canSpeaker)
+  const soundBlocked = useCall((s) => s.soundBlocked)
+  const weak = useCall((s) => s.weak)
+  const otherMuted = useCall((s) => s.otherMuted)
   const people = useChat((s) => s.people)
   const now = useNow(1000)
 
@@ -90,9 +95,21 @@ export default function CallOverlay() {
         <div className="text-[22px] leading-7 font-medium break-words max-w-full" data-testid="call-name">{name}</div>
         <div className="text-[15px] text-white/70 tabular-nums" data-testid="call-status" aria-live="polite">{status}</div>
         {phase === 'active' && muted && <div className="text-[13px] text-amber-300">{t('Your microphone is off')}</div>}
+        {talking && otherMuted && <div className="text-[13px] text-white/70" data-testid="call-other-muted">{t('{name} has switched the microphone off', { name })}</div>}
+        {talking && weak && !reconnecting && <div className="text-[13px] text-amber-300" data-testid="call-weak">{t('Weak network. The sound may break.')}</div>}
+        {phase === 'active' && soundBlocked && (
+          <button
+            type="button"
+            onClick={unblockSound}
+            data-testid="call-sound-on"
+            className="mt-2 inline-flex items-center gap-2 rounded-full bg-white text-[#0b141a] px-5 h-11 text-[15px] font-medium"
+          >
+            <Volume2 size={18} /> {t('Tap to turn sound on')}
+          </button>
+        )}
       </div>
 
-      <div className="w-full flex items-start justify-center gap-10 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4 shrink-0 min-h-[116px]">
+      <div className={`w-full flex items-start justify-center ${canSpeaker && phase !== 'incoming' ? 'gap-3 min-[360px]:gap-6' : 'gap-10'} pb-[max(2rem,env(safe-area-inset-bottom))] pt-4 px-2 shrink-0 min-h-[116px]`}>
         {phase === 'incoming' && (
           <>
             <RoundButton label={t('Decline')} testid="call-decline" onClick={declineCall} className="bg-[#ea0038]">
@@ -114,6 +131,17 @@ export default function CallOverlay() {
             >
               {muted ? <MicOff size={24} /> : <Mic size={24} />}
             </RoundButton>
+            {canSpeaker && (
+              <RoundButton
+                label={t('Speaker')}
+                testid="call-speaker"
+                onClick={toggleSpeaker}
+                pressed={speaker}
+                className={speaker ? 'bg-white text-[#0b141a]' : 'bg-white/15'}
+              >
+                {speaker ? <Volume2 size={24} /> : <VolumeX size={24} />}
+              </RoundButton>
+            )}
             <RoundButton label={t('End call')} testid="call-end" onClick={hangUp} className="bg-[#ea0038]">
               <PhoneOff size={26} />
             </RoundButton>

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { LocalAudioTrack, RemoteTrack, Room } from 'livekit-client'
 import { toast } from 'sonner'
 import { api } from './api'
+import { NO_ROUTES, NOT_HEARD, applySound, deviceLine, findRoutes, measure, resetSound, useHeadset, type Heard, type Routes } from './callAudio'
 import { clearNotifications } from './push'
 import { endTone, ringIncoming, ringOutgoing, stopTones, unlockTones } from './tones'
 import { t } from '../i18n'
@@ -46,11 +47,22 @@ export interface CallState {
   reconnecting: boolean
   /** why the call ended, shown for a moment */
   note: string | null
+  /** the sound is on the phone's loudspeaker (off = at the ear, or in a headset) */
+  speaker: boolean
+  /** this phone can switch between loudspeaker and ear: show the Speaker button */
+  canSpeaker: boolean
+  /** the browser is holding the sound back until the person taps (shown as a "Turn sound on" button) */
+  soundBlocked: boolean
+  /** the network is too weak for clear sound right now */
+  weak: boolean
+  /** the other person has switched their microphone off */
+  otherMuted: boolean
 }
 
 const IDLE: CallState = {
   enabled: false, phase: 'idle', call: null, conversationId: null, otherId: null, muted: false,
   minimised: false, since: null, connected: false, reconnecting: false, note: null,
+  speaker: false, canSpeaker: false, soundBlocked: false, weak: false, otherMuted: false,
 }
 
 let state: CallState = IDLE
@@ -77,6 +89,14 @@ let me: string | null = null
 let room: Room | null = null
 let mic: LocalAudioTrack | null = null
 let speakers: HTMLMediaElement[] = []
+/** how this phone switches between loudspeaker and ear (see callAudio.ts) */
+let routes: Routes = NO_ROUTES
+/** the other person's voice, for measuring how well it arrives */
+let heardTrack: RemoteTrack | null = null
+let heard: Heard = NOT_HEARD
+let heardTimer: ReturnType<typeof setInterval> | null = null
+/** things worth knowing afterwards: was the sound held back, how often was the network weak */
+let trouble = { blocked: false, weak: 0, reconnects: 0 }
 /** Keeps a phone's screen from switching off in the middle of a call (where the browser supports it). */
 let wake: WakeLockSentinel | null = null
 let ringTimer: ReturnType<typeof setTimeout> | null = null
@@ -90,9 +110,59 @@ function clearTimers() {
   ringTimer = null
   if (pingTimer) clearInterval(pingTimer)
   pingTimer = null
+  if (heardTimer) clearInterval(heardTimer)
+  heardTimer = null
+}
+
+/**
+ * One line to the server when a call that connected ends: which phone, where the sound went
+ * and how well the voice arrived. No voice is recorded, only these numbers. It lets a sound
+ * problem on somebody's phone be found afterwards (Health tab data, kind "info_call").
+ */
+function reportCall() {
+  if (!state.connected || !state.since) return
+  const seconds = Math.round((Date.now() - state.since) / 1000)
+  if (seconds < 3) return
+  const n = (v: number | null, unit: string) => (v == null ? '?' : `${v}${unit}`)
+  void api.reportError('info_call', [
+    deviceLine(routes),
+    `sound=${state.speaker ? 'speaker' : routes.headset ? 'headset' : routes.via ? 'ear' : 'own'}`,
+    `secs=${seconds}`,
+    `lost=${n(heard.lostPct, '%')}`,
+    `made-up=${n(heard.madeUpPct, '%')}`,
+    `jitter=${n(heard.jitterMs, 'ms')}`,
+    `held-back=${trouble.blocked ? 'yes' : 'no'}`,
+    `weak=${trouble.weak}`,
+    `reconnects=${trouble.reconnects}`,
+  ].join(' ')).catch(() => {})
+}
+
+function onDevices() {
+  void (async () => {
+    if (!mic || state.phase === 'idle' || state.phase === 'over') return
+    const before = routes
+    const next = await findRoutes()
+    if (!mic) return
+    routes = next
+    if (next.headset && !before.headset) {
+      await useHeadset(next, mic, room) // a headset was just connected: the call moves into it
+      set({ speaker: false, canSpeaker: next.via !== null })
+    } else if (!next.headset && before.headset) {
+      const ok = await applySound(next, 'speaker', mic, room) // headset taken off: back to the loudspeaker
+      set({ speaker: ok, canSpeaker: next.via !== null })
+    } else if ((next.via !== null) !== state.canSpeaker) {
+      set({ canSpeaker: next.via !== null })
+    }
+  })()
 }
 
 function releaseMedia() {
+  navigator.mediaDevices?.removeEventListener?.('devicechange', onDevices)
+  resetSound(routes)
+  routes = NO_ROUTES
+  heardTrack = null
+  heard = NOT_HEARD
+  trouble = { blocked: false, weak: 0, reconnects: 0 }
   const r = room
   room = null
   if (r) void r.disconnect().catch(() => {})
@@ -110,6 +180,7 @@ function releaseMedia() {
 /** This device lets go of the call. `note` stays on screen for a moment; without one the screen closes at once. */
 function finish(note: string | null, withTone = true) {
   turn++
+  reportCall()
   clearTimers()
   stopTones()
   releaseMedia()
@@ -120,7 +191,7 @@ function finish(note: string | null, withTone = true) {
     set({ ...IDLE, enabled: state.enabled })
     return
   }
-  set({ phase: 'over', note, minimised: false, connected: false, reconnecting: false })
+  set({ phase: 'over', note, minimised: false, connected: false, reconnecting: false, soundBlocked: false, weak: false, otherMuted: false, canSpeaker: false })
   const mine = turn
   overTimer = setTimeout(() => {
     if (turn === mine && state.phase === 'over') set({ ...IDLE, enabled: state.enabled })
@@ -151,36 +222,90 @@ async function openMic(): Promise<boolean> {
   try {
     const { createLocalAudioTrack } = await import('livekit-client')
     mic = await createLocalAudioTrack({ echoCancellation: true, noiseSuppression: true, autoGainControl: true })
-    return true
   } catch {
     mic = null
     return false
   }
+  // Where the sound comes out. A phone call starts on the loudspeaker, or in a headset if one is connected.
+  // (Never fails the call: a phone that offers no switch simply keeps its own choice.)
+  try {
+    routes = await findRoutes()
+    const track = mic
+    if (!track) return true
+    const loud = routes.via !== null && !routes.headset
+    // 'output' needs the room, so that one is applied after joining (see join)
+    const ok = loud && routes.via !== 'output' ? await applySound(routes, 'speaker', track, null) : loud
+    set({ canSpeaker: routes.via !== null, speaker: ok })
+    navigator.mediaDevices?.addEventListener?.('devicechange', onDevices)
+  } catch {
+    routes = NO_ROUTES
+  }
+  return true
 }
 
 /** Joins the call's room, sends the microphone and plays what arrives. */
 async function join(url: string, token: string, mine: number): Promise<void> {
-  const { Room, RoomEvent, Track } = await import('livekit-client')
+  const { ConnectionQuality, Room, RoomEvent, Track } = await import('livekit-client')
   if (turn !== mine) return
-  const r = new Room()
+  // Plain <audio> playback (no Web Audio mixing): that is what phones play loudest and most reliably.
+  const r = new Room({
+    webAudioMix: false,
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    publishDefaults: { dtx: true, red: true },
+  })
   room = r
   const myCall = () => turn === mine && room === r
   r.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
     if (!myCall() || track.kind !== Track.Kind.Audio) return
     const el = track.attach()
     el.setAttribute('data-call-audio', '')
+    el.setAttribute('playsinline', '')
+    el.autoplay = true
+    el.volume = 1
     el.style.display = 'none'
     document.body.appendChild(el)
     speakers.push(el)
-    set({ connected: true })
+    heardTrack = track
+    set({ connected: true, otherMuted: track.isMuted })
+    // A browser may hold the sound back until the person taps: try at once, and show a button if it stays silent.
+    void el.play().catch(() => {})
+    void r.startAudio().catch(() => {})
+    if (heardTimer) clearInterval(heardTimer)
+    heardTimer = setInterval(() => {
+      void measure(heardTrack).then((h) => {
+        if (myCall() && h.lostPct != null) heard = h
+      })
+    }, 5000)
   })
   r.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+    if (heardTrack === track) heardTrack = null
     for (const el of track.detach()) {
       el.remove()
       speakers = speakers.filter((x) => x !== el)
     }
   })
-  r.on(RoomEvent.Reconnecting, () => { if (myCall()) set({ reconnecting: true }) })
+  r.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+    if (!myCall()) return
+    const blocked = !r.canPlaybackAudio
+    if (blocked) trouble.blocked = true
+    set({ soundBlocked: blocked })
+  })
+  r.on(RoomEvent.ConnectionQualityChanged, (quality) => {
+    if (!myCall()) return
+    const weak = quality === ConnectionQuality.Poor || quality === ConnectionQuality.Lost
+    if (weak && !state.weak) trouble.weak++
+    // either side being weak makes the call sound bad; the other side recovering does not clear this side
+    const anyWeak = [r.localParticipant, ...r.remoteParticipants.values()]
+      .some((p) => p.connectionQuality === ConnectionQuality.Poor || p.connectionQuality === ConnectionQuality.Lost)
+    set({ weak: weak || anyWeak })
+  })
+  r.on(RoomEvent.TrackMuted, (_pub, participant) => { if (myCall() && participant !== r.localParticipant) set({ otherMuted: true }) })
+  r.on(RoomEvent.TrackUnmuted, (_pub, participant) => { if (myCall() && participant !== r.localParticipant) set({ otherMuted: false }) })
+  r.on(RoomEvent.Reconnecting, () => {
+    if (!myCall()) return
+    trouble.reconnects++
+    set({ reconnecting: true })
+  })
   r.on(RoomEvent.Reconnected, () => { if (myCall()) set({ reconnecting: false }) })
   // The other person's device left the room (hung up, closed the page, lost the network for good).
   r.on(RoomEvent.ParticipantDisconnected, () => {
@@ -206,6 +331,9 @@ async function join(url: string, token: string, mine: number): Promise<void> {
     if (state.muted) await mic.mute()
   }
   void r.startAudio().catch(() => {})
+  if (!r.canPlaybackAudio) set({ soundBlocked: true })
+  // a phone that switches by choosing the output needs the room for it
+  if (routes.via === 'output' && state.speaker) void applySound(routes, 'speaker', mic, r).then((ok) => { if (myCall() && !ok) set({ speaker: false }) })
   try {
     const lock = await navigator.wakeLock?.request('screen')
     if (lock && myCall()) wake = lock
@@ -408,6 +536,31 @@ export function toggleMute(): void {
   const muted = !state.muted
   set({ muted })
   if (mic) void (muted ? mic.mute() : mic.unmute()).catch(() => {})
+}
+
+/** The Speaker button: loudspeaker on, or sound at the ear. */
+export function toggleSpeaker(): void {
+  if (!state.canSpeaker || (state.phase !== 'outgoing' && state.phase !== 'connecting' && state.phase !== 'active')) return
+  const loud = !state.speaker
+  const mine = turn
+  set({ speaker: loud }) // shown at once; put back if the phone refuses
+  void applySound(routes, loud ? 'speaker' : 'ear', mic, room).then((ok) => {
+    if (turn !== mine) return
+    if (!ok) {
+      set({ speaker: !loud })
+      toast.error(t('This phone did not let the sound be switched.'))
+    }
+    // moving the microphone must not undo "mute"
+    if (state.muted && mic) void mic.mute().catch(() => {})
+  })
+}
+
+/** The "Turn sound on" button: the browser was holding the other person's voice back until a tap. */
+export function unblockSound(): void {
+  const r = room
+  if (!r) return
+  for (const el of speakers) void el.play().catch(() => {})
+  void r.startAudio().then(() => { if (room === r) set({ soundBlocked: !r.canPlaybackAudio }) }).catch(() => {})
 }
 
 export function setMinimised(minimised: boolean): void {

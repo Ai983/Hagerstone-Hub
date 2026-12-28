@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../com
 import { api } from '../lib/api'
 import { enablePush, phoneBrand, promptInstall, useDevice, type PhoneBrand } from '../lib/push'
 import { useChat } from '../lib/store'
+import { LocationSteps } from '../../location/LocationHelp'
 import { LOCATION_ENABLED, allowLocation, useLocationState } from '../../location/tracker'
 import { t } from '../i18n'
 import { Rich } from './bits'
@@ -113,13 +114,13 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
-        <div className="bg-[#008069] text-white px-4 py-3 shrink-0">
+      <DialogContent className="hs-sheet hs-green p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="bg-[#008069] text-white pl-4 pr-12 py-3 shrink-0">
           <DialogTitle className="text-[17px] font-medium text-white">{t('Set up this device')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('So you never miss a message')}</DialogDescription>
         </div>
 
-        <div className="overflow-y-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <Row icon={<Smartphone size={20} />} title={t('App on your home screen')} done={d.installed}>
             {d.installed ? (
               <p>{t('Installed. You are using the app.')}</p>
@@ -196,15 +197,14 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
           {LOCATION_ENABLED && loc.phase !== 'idle' && loc.phase !== 'off' && (
             <Row icon={loc.phase === 'denied' ? <MapPinOff size={20} /> : <MapPin size={20} />} title={t('Location')} done={loc.phase === 'on' && !!loc.lastSentAt}>
               {loc.phase === 'on' ? (
-                <p>{loc.lastSentAt ? `${t('On while the Hub is open')}${loc.site ? ` · ${loc.site === 'Outside' ? t('not at a company site') : loc.site}` : ''}` : t('Finding your location…')}</p>
+                <p>
+                  {loc.lastSentAt ? `${t('On while the Hub is open')}${loc.site ? ` · ${loc.site === 'Outside' ? t('not at a company site') : loc.site}` : ''}` : t('Finding your location…')}
+                  {loc.lastSentAt && loc.accuracy != null ? ` · ${t('exact to about {n} m', { n: Math.max(1, Math.round(loc.accuracy)) })}` : ''}
+                </p>
               ) : loc.phase === 'denied' ? (
                 <>
-                  <p>{t('Location is blocked for the Hub on this device. To allow it:')}</p>
-                  <ol className="list-decimal pl-4 mt-1 space-y-0.5">
-                    <li>{t('Tap the icon to the left of the address (lock or sliders) → Location → Allow.')}</li>
-                    <li>{t('Check that the phone\'s own Location switch is on.')}</li>
-                    <li>{t('Reload this page.')}</li>
-                  </ol>
+                  <p className="mb-2">{t('Location is switched off for the Hub on this device. To switch it on:')}</p>
+                  <LocationSteps />
                 </>
               ) : loc.phase === 'unsupported' ? (
                 <p>{t('This browser cannot share location. Please use Chrome.')}</p>

@@ -192,13 +192,21 @@ RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
      AND NOT EXISTS (SELECT 1 FROM chat.acks k WHERE k.message_id = msg.id AND k.employee_id = m.employee_id)
 $$;
 
+-- The work tools (ask to acknowledge, make a poll, make a task from a message) are for
+-- superadmins and chat admins only (owner's decision, 28 Dec 2026). Everyone can still
+-- acknowledge, vote and see the result.
+CREATE OR REPLACE FUNCTION chat._work_tools(p_me uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT chat._role_of(p_me) IN ('superadmin', 'admin')
+$$;
+
 -- May this person run the acknowledgement on this message (ask, remind, stop)?
+-- A superadmin or chat admin who is in the chat, whoever wrote the message.
 CREATE OR REPLACE FUNCTION chat._ack_owner(msg chat.messages, p_me uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT COALESCE(
-           (chat._is_active_member(msg.conversation_id, p_me)
-            AND (msg.sender_id IS NOT DISTINCT FROM p_me OR (msg.meta #>> '{ack,by}') IS NOT DISTINCT FROM p_me::text))
-           OR chat._can_manage(msg.conversation_id, p_me), false)
+           chat._work_tools(p_me)
+           AND (chat._is_active_member(msg.conversation_id, p_me) OR chat._can_manage(msg.conversation_id, p_me)), false)
 $$;
 
 -- Mark a message "please acknowledge" (or take the mark off).
@@ -215,7 +223,7 @@ BEGIN
     RAISE EXCEPTION 'chat: this message cannot be acknowledged' USING ERRCODE = '42501';
   END IF;
   IF NOT chat._ack_owner(msg, v_me) THEN
-    RAISE EXCEPTION 'chat: only the sender or a group admin can ask for acknowledgement' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'chat: only a superadmin can ask for acknowledgement' USING ERRCODE = '42501';
   END IF;
   IF COALESCE(p_on, true) THEN
     IF NOT msg.meta ? 'ack' THEN
@@ -285,7 +293,7 @@ BEGIN
     RAISE EXCEPTION 'chat: message not found' USING ERRCODE = 'P0002';
   END IF;
   IF NOT chat._ack_owner(msg, v_me) THEN
-    RAISE EXCEPTION 'chat: only the sender or a group admin can send a reminder' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'chat: only a superadmin can send a reminder' USING ERRCODE = '42501';
   END IF;
   PERFORM chat._require_can_post(msg.conversation_id, v_me);
   v_pending := chat._ack_pending(msg);
@@ -322,6 +330,9 @@ BEGIN
       RAISE EXCEPTION 'chat: message id already used' USING ERRCODE = '23505';
     END IF;
     RETURN chat._msg_json(msg);
+  END IF;
+  IF NOT chat._work_tools(v_me) THEN
+    RAISE EXCEPTION 'chat: only a superadmin can make a poll' USING ERRCODE = '42501';
   END IF;
   PERFORM chat._require_can_post(p_conversation, v_me);
 
@@ -527,6 +538,9 @@ BEGIN
   SELECT * INTO msg FROM chat.messages WHERE id = p_message FOR UPDATE;
   IF NOT FOUND OR msg.deleted_at IS NOT NULL OR msg.kind IN ('system','call') OR NOT chat._can_see(p_message, v_me) THEN
     RAISE EXCEPTION 'chat: message not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT chat._work_tools(v_me) THEN
+    RAISE EXCEPTION 'chat: only a superadmin can make a task from a message' USING ERRCODE = '42501';
   END IF;
   SELECT d.id, d.title, d.assigned_to, d.assigned_by INTO t FROM public.del_tasks d WHERE d.id = p_task;
   IF NOT FOUND OR t.assigned_by IS DISTINCT FROM v_uid THEN
@@ -883,16 +897,17 @@ BEGIN
                      'sent', count(*) FILTER (WHERE l.ok),
                      'failed', count(*) FILTER (WHERE l.ok IS NOT TRUE))
                      FROM chat.nudge_log l WHERE l.created_at > now() - interval '24 hours'),
-    'errors_24h', (SELECT count(*) FROM chat.client_errors e WHERE e.created_at > now() - interval '24 hours'),
+    -- kinds that start with "info_" are notes, not problems (for example info_call: how a call sounded)
+    'errors_24h', (SELECT count(*) FROM chat.client_errors e WHERE e.created_at > now() - interval '24 hours' AND e.kind NOT LIKE 'info\_%'),
     'errors_by_kind', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('kind', x.kind, 'count', x.n, 'people', x.people) ORDER BY x.n DESC)
           FROM (SELECT e.kind, count(*) AS n, count(DISTINCT e.employee_id) AS people
-                  FROM chat.client_errors e WHERE e.created_at > now() - interval '24 hours'
+                  FROM chat.client_errors e WHERE e.created_at > now() - interval '24 hours' AND e.kind NOT LIKE 'info\_%'
                  GROUP BY e.kind) x), '[]'::jsonb),
     'errors_recent', COALESCE((
         SELECT jsonb_agg(jsonb_build_object('at', x.created_at, 'kind', x.kind, 'detail', x.detail,
                                             'employee_id', x.employee_id, 'device', x.user_agent) ORDER BY x.created_at DESC)
-          FROM (SELECT * FROM chat.client_errors e ORDER BY e.created_at DESC LIMIT 20) x), '[]'::jsonb),
+          FROM (SELECT * FROM chat.client_errors e WHERE e.kind NOT LIKE 'info\_%' ORDER BY e.created_at DESC LIMIT 20) x), '[]'::jsonb),
     'jobs', v_cron,
     'files_bytes', (SELECT COALESCE(sum(x.size_bytes), 0)
                       FROM (SELECT DISTINCT ON (a.storage_path) a.size_bytes FROM chat.attachments a

@@ -26,6 +26,7 @@ import { PollCreate } from './PollCreate'
 import { ScheduledList } from './ScheduleDialog'
 import { SendFiles } from './SendFiles'
 import { TaskDialog } from './TaskDialog'
+import { onViewportChange } from '../lib/viewport'
 import { t } from '../i18n'
 
 // Date labels and the "N unread messages" line are rows of their own. Tried and measured
@@ -218,6 +219,16 @@ export function ConversationView({ id, onBack, onInfo }: {
     virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' })
     setNewBelow(0)
   }, [])
+
+  // The keyboard opening makes the list shorter. If the person was on the newest message, stay there.
+  const atBottomNow = useRef(true)
+  useEffect(() => {
+    atBottomNow.current = atBottom
+  }, [atBottom])
+  useEffect(() => onViewportChange(() => {
+    if (!atBottomNow.current) return
+    requestAnimationFrame(() => virtuoso.current?.scrollToIndex({ index: 'LAST', align: 'end', behavior: 'auto' }))
+  }), [])
 
   const jumpTo = useCallback((messageId: string) => {
     const index = rows.findIndex((r) => r.key === messageId)

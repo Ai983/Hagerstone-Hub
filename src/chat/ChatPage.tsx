@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Lock, MessageSquareText } from 'lucide-react'
 import { useAccess } from './access'
@@ -16,6 +16,9 @@ import { Welcome } from './components/Welcome'
 import { useLang } from './i18n'
 import { useIsMobile } from './lib/hooks'
 import { retryStart, useChat } from './lib/store'
+import { holdViewport } from './lib/viewport'
+import { keepTapsWorking } from './lib/unfreeze'
+import { LocationOffBar } from '../location/LocationHelp'
 import { t } from './i18n'
 
 /**
@@ -40,6 +43,9 @@ export default function ChatPage() {
   const lang = useLang()
   const access = useAccess()
   const [infoFor, setInfoFor] = useState<string | null>(null)
+  // keeps the chat exactly in the visible part of a phone screen, above the keyboard
+  useEffect(() => holdViewport(), [])
+  useEffect(() => keepTapsWorking(), [])
 
   const open = useCallback((conversationId: string) => {
     setInfoFor(null)
@@ -89,11 +95,12 @@ export default function ChatPage() {
   const chat = id ? <ConversationView key={id} id={id} onBack={back} onInfo={() => setInfoFor(id)} /> : null
 
   return (
-    <div key={lang} lang={lang} className="h-[100dvh] w-full overflow-hidden bg-[#d1d7db] text-[#111b21]">
+    <div key={lang} lang={lang} data-testid="chat-root" className="hs-chat-root flex flex-col overflow-hidden bg-[#d1d7db] text-[#111b21]">
+      <LocationOffBar />
       {mobile ? (
-        <div className="h-full">{id ? (info ?? chat) : list}</div>
+        <div className="flex-1 min-h-0">{id ? (info ?? chat) : list}</div>
       ) : (
-        <div className="h-full flex mx-auto max-w-[1600px] bg-white shadow-sm">
+        <div className="flex-1 min-h-0 w-full flex mx-auto max-w-[1600px] bg-white shadow-sm">
           <div className="w-[30%] min-w-[320px] max-w-[440px] border-r border-[#e9edef]">{list}</div>
           <div className="flex-1 min-w-0">
             {chat ?? (

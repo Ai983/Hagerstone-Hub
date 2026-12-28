@@ -101,27 +101,58 @@ test('the first time, the Hub says what is shared and sends nothing before the p
   expect(await points()).toHaveLength(0)
 })
 
-test('when the browser blocks location, the person is told how to turn it on and HR sees "GPS off"', async () => {
+test('when the browser blocks location, a red bar stays with the steps for this device, and HR sees "GPS off"', async () => {
+  await expect(page.getByTestId('location-notice')).toContainText('You are asked only once.')
   await page.getByRole('button', { name: 'Allow location' }).click() // this test browser refuses the request
-  const card = page.getByRole('region', { name: 'Location' })
-  await expect(card.getByText('Location is off for the Hub')).toBeVisible()
+  await expect(page.getByTestId('location-notice')).toHaveCount(0)
+  const bar = page.getByTestId('location-off')
+  await expect(bar).toBeVisible()
+  await expect(bar).toContainText('Location is off')
   await expect.poll(async () => (await points()).map((p) => p.site_name)).toEqual(['GPS_OFF'])
   const [p] = await points()
   expect(p.latitude).toBeNull()
   expect(p.source).toBe('hub')
+
+  // the bar opens the steps; "Try again" says plainly that it is still off
+  await bar.click()
+  const steps = page.getByTestId('location-steps')
+  await expect(steps).toBeVisible()
+  await expect(steps.getByRole('listitem').first()).toBeVisible()
+  await page.screenshot({ path: 'test-results/screens/location-off-steps.png' })
+  await steps.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('Location is still off. Please follow the steps.')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // the same person is never shown the first notice again on this device: only the red bar
+  await page.reload()
+  await expect(page.getByTestId('location-off')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByTestId('location-notice')).toHaveCount(0)
+  await page.goto('/chat')
+  await expect(page.getByTestId('location-off')).toBeVisible({ timeout: 20_000 }) // in chat it is part of the page
+  await page.screenshot({ path: 'test-results/screens/location-off-chat.png' })
+  await page.goto('/dashboard')
+  expect((await points()).length, 'HR gets one "off" row per half hour, not one per page').toBe(1)
 })
 
-test('once allowed, a point is saved from any Hub page and matched to the company site', async () => {
+test('once it is switched on, "Try again" is enough: the bar goes and a point is saved, matched to the company site', async () => {
   await context.setGeolocation({ latitude: site.latitude, longitude: site.longitude, accuracy: 20 })
   await context.grantPermissions(['geolocation'])
-  await page.reload() // "reload the page" is the last step the card asks for
+  const bar = page.getByTestId('location-off')
+  // some browsers tell the page by themselves; if the bar is still there, use it as a person would
+  await page.waitForTimeout(1500)
+  if (await bar.count()) {
+    await bar.click()
+    await page.getByTestId('location-steps').getByRole('button', { name: 'Try again' }).click()
+  }
+  await expect(bar).toHaveCount(0, { timeout: 20_000 })
   await expect.poll(async () => (await points()).length, { timeout: 30_000 }).toBe(2)
   const rows = await points()
   expect(rows[1].site_name).not.toBe('Outside')
   expect(rows[1].site_name).not.toBe('GPS_OFF')
   expect(rows[1].source).toBe('hub')
   console.log(`      matched site: ${rows[1].site_name === site.name ? 'the expected one' : 'a neighbouring one'}`)
-  await expect(page.getByRole('region', { name: 'Location' })).toHaveCount(0) // nothing left to tell
+  await expect(page.getByTestId('location-notice')).toHaveCount(0) // nothing left to tell
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('the device setup screen shows location as on', async () => {

@@ -60,11 +60,11 @@ export function NewChat({ open, onClose, onOpened }: {
     }
   }
 
-  const heading = step === 'people' ? 'New chat' : step === 'group-members' ? 'Add group members' : 'New group'
+  const heading = step === 'people' ? t('New chat') : step === 'group-members' ? t('Add group members') : t('New group')
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) close() }}>
-      <DialogContent className="p-0 gap-0 max-w-md h-[85dvh] sm:h-[600px] max-h-[94dvh] flex flex-col overflow-hidden">
+      <DialogContent className="hs-sheet hs-green p-0 gap-0 max-w-md h-[85dvh] sm:h-[600px] max-h-[94dvh] flex flex-col overflow-hidden">
         <div className="flex items-center gap-2 bg-[#008069] text-white px-3 h-14 shrink-0">
           {step !== 'people' && (
             <button type="button" aria-label={t('Back')} onClick={() => setStep(step === 'group-name' ? 'group-members' : 'people')} className="h-9 w-9 flex items-center justify-center rounded-full hover:bg-white/10">

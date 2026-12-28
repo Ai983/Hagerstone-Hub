@@ -1209,8 +1209,13 @@ END $$;
 
 CREATE OR REPLACE FUNCTION chat.admin_overview()
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_me uuid := chat._require_superadmin();
+DECLARE
+  v_me uuid := chat._require_superadmin();
+  -- the test logins and their chats (kept out of auto groups too): a real superadmin does not see them here
+  v_test jsonb := chat._setting('auto_groups_exclude', '[]'::jsonb);
+  v_all boolean;
 BEGIN
+  v_all := v_test ? v_me::text;
   RETURN jsonb_build_object(
     'settings', (SELECT jsonb_object_agg(s.key, s.value) FROM chat.settings s),
     'groups', COALESCE((
@@ -1219,13 +1224,21 @@ BEGIN
                'last_message_at', c.last_message_at, 'messages', c.last_seq,
                'members', (SELECT count(*) FROM chat.members m WHERE m.conversation_id = c.id AND m.left_at IS NULL))
              ORDER BY c.last_message_at DESC NULLS LAST)
-        FROM chat.conversations c WHERE c.type = 'group' AND c.origin <> 'bot'), '[]'::jsonb),
+        FROM chat.conversations c
+       WHERE c.type = 'group' AND c.origin <> 'bot'
+         AND (v_all OR c.origin <> 'manual'
+              OR NOT EXISTS (SELECT 1 FROM chat.members m WHERE m.conversation_id = c.id AND m.left_at IS NULL)
+              OR EXISTS (SELECT 1 FROM chat.members m
+                          WHERE m.conversation_id = c.id AND m.left_at IS NULL AND NOT (v_test ? m.employee_id::text)))), '[]'::jsonb),
     'private_chats', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(
                'id', c.id, 'last_message_at', c.last_message_at, 'messages', c.last_seq,
                'people', (SELECT jsonb_agg(m.employee_id) FROM chat.members m WHERE m.conversation_id = c.id))
              ORDER BY c.last_message_at DESC NULLS LAST)
-        FROM chat.conversations c WHERE c.type = 'dm' AND c.last_seq > 0), '[]'::jsonb),
+        FROM chat.conversations c
+       WHERE c.type = 'dm' AND c.last_seq > 0
+         AND (v_all OR EXISTS (SELECT 1 FROM chat.members m
+                                WHERE m.conversation_id = c.id AND NOT (v_test ? m.employee_id::text)))), '[]'::jsonb),
     'audit_log', COALESCE((
       SELECT jsonb_agg(to_jsonb(q)) FROM (
         SELECT g.id, g.superadmin_id, g.conversation_id, g.reason, g.granted_at, g.expires_at

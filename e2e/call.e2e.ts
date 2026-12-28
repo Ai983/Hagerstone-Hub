@@ -166,6 +166,92 @@ test('a call: ring on any Hub page, accept, sound both ways, mute, make small, h
   }
 })
 
+test('on a phone: the call starts on the loudspeaker, the Speaker button moves it to the ear and back, sound keeps flowing', async ({ browser }) => {
+  // This checks the Hub's part: which microphone the phone is asked for (on Android that is what
+  // decides loudspeaker or earpiece). The real loudness can only be heard on a real phone.
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['microphone'] })
+  await context.addInitScript(() => {
+    try { sessionStorage.setItem('hs.loc.hide', '1') } catch { /* blank page */ }
+    // the pretend microphones get the names an Android phone gives them
+    const md = navigator.mediaDevices
+    const list = md.enumerateDevices.bind(md)
+    const names = ['Speakerphone', 'Headset earpiece']
+    const given: Record<string, string> = {}
+    md.enumerateDevices = async () => {
+      const all = await list()
+      let n = 0
+      return all.map((d) => {
+        if (d.kind !== 'audioinput' || d.deviceId === 'default' || d.deviceId === 'communications' || n >= names.length) return d
+        const label = names[n++]
+        given[d.label] = label
+        return { deviceId: d.deviceId, groupId: d.groupId, kind: d.kind, label, toJSON: () => ({}) } as MediaDeviceInfo
+      })
+    }
+    const asked: string[] = []
+    ;(window as unknown as { askedMics: string[] }).askedMics = asked
+    const open = md.getUserMedia.bind(md)
+    md.getUserMedia = async (c?: MediaStreamConstraints) => {
+      const stream = await open(c)
+      const track = stream.getAudioTracks()[0]
+      if (track) asked.push(given[track.label] ?? track.label)
+      return stream
+    }
+  })
+  const phone = await context.newPage()
+  const b = await signIn(browser, TWO)
+  try {
+    await phone.goto('/login')
+    await phone.locator('#email').fill(ONE.email)
+    await phone.locator('#password').fill(env.CHAT_TEST_PASSWORD ?? '')
+    await phone.locator('button[type=submit]').click()
+    await phone.waitForURL('**/dashboard', { timeout: 30_000 })
+    await openChats(phone, b.page)
+
+    await phone.getByTestId('call-button').click()
+    await phase(b.page, 'incoming')
+    const speaker = phone.getByTestId('call-speaker')
+    await expect(speaker, 'a phone shows the Speaker button').toBeVisible()
+    await expect(speaker, 'a call starts on the loudspeaker').toHaveAttribute('aria-pressed', 'true')
+    await b.page.getByTestId('call-accept').click()
+    await phase(phone, 'active')
+    await expect(phone.getByTestId('call-status')).toHaveText(/^\d+:\d\d$/, { timeout: 20_000 })
+    await phone.screenshot({ path: 'test-results/call-6-phone-speaker.png' })
+    expect(await b.page.getByTestId('call-speaker').count(), 'a computer has no Speaker button').toBe(0)
+
+    const micNow = () => phone.evaluate(() => (window as unknown as { askedMics: string[] }).askedMics.at(-1))
+    expect(await micNow()).toBe('Speakerphone')
+    expect(await heard(b.page), 'on loudspeaker the other person hears the phone').toBeGreaterThan(0.02)
+    expect(await heard(phone), 'on loudspeaker the phone hears the other person').toBeGreaterThan(0.02)
+
+    await speaker.click()
+    await expect(speaker).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(micNow).toBe('Headset earpiece')
+    await phone.waitForTimeout(800)
+    expect(await heard(b.page), 'at the ear the other person still hears the phone').toBeGreaterThan(0.02)
+    expect(await heard(phone), 'at the ear the phone still hears the other person').toBeGreaterThan(0.02)
+
+    // mute, then switch: the microphone must stay off on the new route
+    await phone.getByTestId('call-mute').click()
+    await speaker.click()
+    await expect(speaker).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(micNow).toBe('Speakerphone')
+    await phone.waitForTimeout(800)
+    expect(await heard(b.page), 'still muted after switching the sound').toBeLessThan(0.01)
+    await expect(b.page.getByTestId('call-other-muted')).toBeVisible()
+    await phone.getByTestId('call-mute').click()
+    await phone.waitForTimeout(800)
+    expect(await heard(b.page), 'heard again after unmuting').toBeGreaterThan(0.02)
+    await expect(b.page.getByTestId('call-other-muted')).toHaveCount(0)
+
+    await phone.getByTestId('call-end').click()
+    await noCall(phone)
+    await noCall(b.page)
+  } finally {
+    await context.close()
+    await b.context.close()
+  }
+})
+
 test('declining a call', async ({ browser }) => {
   const a = await signIn(browser, ONE)
   const b = await signIn(browser, TWO)

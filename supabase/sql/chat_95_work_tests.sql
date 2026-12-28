@@ -197,30 +197,34 @@ BEGIN
   PERFORM pg_temp.refused(format('SELECT chat.request_ack(%L, true)', pg_temp.v('m1')), 'a member cannot ask for acknowledgement on someone else''s message');
   PERFORM pg_temp.refused(format('SELECT chat.ack_message(%L)', pg_temp.v('m1')), 'a message that did not ask for it cannot be acknowledged');
   PERFORM pg_temp.act('a');
+  PERFORM pg_temp.refused(format('SELECT chat.request_ack(%L, true)', pg_temp.v('m1')), 'a member cannot ask for acknowledgement on their own message either');
+  PERFORM pg_temp.act('head');
   j := chat.request_ack(pg_temp.v('m1'), true);
-  PERFORM pg_temp.expect(j->'meta' ? 'ack' AND jsonb_array_length(j->'acks') = 0, 'the sender asks for acknowledgement');
+  PERFORM pg_temp.expect(j->'meta' ? 'ack' AND jsonb_array_length(j->'acks') = 0, 'a chat admin asks for acknowledgement');
+  PERFORM pg_temp.act('a');
   PERFORM pg_temp.refused(format('SELECT chat.ack_message(%L)', pg_temp.v('m1')), 'the sender cannot acknowledge their own message');
   PERFORM pg_temp.act('c');
   PERFORM pg_temp.refused(format('SELECT chat.ack_message(%L)', pg_temp.v('m1')), 'an outsider cannot acknowledge');
   PERFORM pg_temp.refused(format('SELECT chat.ack_status(%L)', pg_temp.v('m1')), 'an outsider cannot see who acknowledged');
   PERFORM pg_temp.act('b');
-  j := chat.ack_message(pg_temp.v('m1'));
-  j := chat.ack_message(pg_temp.v('m1'));
-  PERFORM pg_temp.expect(j->'acks' = jsonb_build_array(pg_temp.id('b')), 'a member acknowledges once, however often they tap');
   s := chat.ack_status(pg_temp.v('m1'));
-  PERFORM pg_temp.expect(s->'pending' = jsonb_build_array(pg_temp.id('head')) AND jsonb_array_length(s->'acked') = 1 AND NOT (s->>'can_remind')::boolean,
+  PERFORM pg_temp.expect(s->'pending' = jsonb_build_array(pg_temp.id('b')) AND jsonb_array_length(s->'acked') = 0 AND NOT (s->>'can_remind')::boolean,
                          'the status lists who has and who has not; a member cannot remind');
   PERFORM pg_temp.refused(format('SELECT chat.ack_remind(%L, gen_random_uuid())', pg_temp.v('m1')), 'a member cannot send the reminder');
   PERFORM pg_temp.act('a');
+  PERFORM pg_temp.refused(format('SELECT chat.ack_remind(%L, gen_random_uuid())', pg_temp.v('m1')), 'the sender, an ordinary member, cannot send the reminder');
+  PERFORM pg_temp.act('head');
   j := chat.ack_remind(pg_temp.v('m1'), v_r);
-  PERFORM pg_temp.expect(j->'mentions' = jsonb_build_array(pg_temp.id('head')) AND j->'reply_to'->>'id' = pg_temp.v('m1')::text AND (j->'meta'->>'ack_reminder')::boolean,
+  PERFORM pg_temp.expect(j->'mentions' = jsonb_build_array(pg_temp.id('b')) AND j->'reply_to'->>'id' = pg_temp.v('m1')::text AND (j->'meta'->>'ack_reminder')::boolean,
                          'the reminder mentions only the people who have not acknowledged');
   PERFORM pg_temp.refused(format('SELECT chat.ack_remind(%L, gen_random_uuid())', pg_temp.v('m1')), 'a second reminder within 30 minutes is refused');
-  PERFORM pg_temp.act('head');
-  PERFORM chat.ack_message(pg_temp.v('m1'));
+  PERFORM pg_temp.act('b');
+  j := chat.ack_message(pg_temp.v('m1'));
+  j := chat.ack_message(pg_temp.v('m1'));
+  PERFORM pg_temp.expect(j->'acks' = jsonb_build_array(pg_temp.id('b')), 'a member acknowledges once, however often they tap');
   PERFORM pg_temp.root();
   UPDATE chat.messages SET meta = jsonb_set(meta, '{ack,reminded_at}', to_jsonb(now() - interval '2 hours')) WHERE id = pg_temp.v('m1');
-  PERFORM pg_temp.act('a');
+  PERFORM pg_temp.act('head');
   PERFORM pg_temp.refused(format('SELECT chat.ack_remind(%L, gen_random_uuid())', pg_temp.v('m1')), 'no reminder when everyone has acknowledged');
 
   -- nobody can fake the marks the server sets
@@ -235,13 +239,16 @@ DO $$
 DECLARE j jsonb; v_p uuid := gen_random_uuid(); v_p2 uuid := gen_random_uuid();
 BEGIN
   PERFORM pg_temp.act('a');
+  PERFORM pg_temp.refused(format('SELECT chat.create_poll(gen_random_uuid(), %L, ''Lunch?'', ARRAY[''Yes'', ''No''])', pg_temp.v('g')),
+                          'an ordinary member cannot make a poll');
+  PERFORM pg_temp.act('head');
   PERFORM pg_temp.refused(format('SELECT chat.create_poll(gen_random_uuid(), %L, ''Lunch?'', ARRAY[''Yes'', ''Yes '', '' ''])', pg_temp.v('g')),
                           'a poll needs two different options');
   PERFORM pg_temp.refused(format('SELECT chat.create_poll(gen_random_uuid(), %L, ''  '', ARRAY[''Yes'', ''No''])', pg_temp.v('g')),
                           'a poll needs a question');
   j := chat.create_poll(v_p, pg_temp.v('g'), 'Site visit on Saturday?', ARRAY['Yes', 'No', 'Maybe'], false);
   PERFORM pg_temp.expect(j->>'kind' = 'poll' AND jsonb_array_length(j->'poll'->'options') = 3 AND NOT (j->'poll'->>'closed')::boolean,
-                         'a member makes a poll');
+                         'a chat admin makes a poll');
   j := chat.create_poll(v_p, pg_temp.v('g'), 'Site visit on Saturday?', ARRAY['Yes', 'No', 'Maybe'], false);
   PERFORM pg_temp.root();
   PERFORM pg_temp.expect((SELECT count(*) FROM chat.messages WHERE conversation_id = pg_temp.v('g') AND kind = 'poll') = 1, 'a retry does not make a second poll');
@@ -255,7 +262,7 @@ BEGIN
   PERFORM pg_temp.expect(j->'poll'->'votes' = jsonb_build_array(jsonb_build_object('o', 1, 'by', pg_temp.id('b'))),
                          'changing my vote replaces it');
   PERFORM pg_temp.refused(format('SELECT chat.close_poll(%L)', v_p), 'a member cannot close someone else''s poll');
-  PERFORM pg_temp.act('a');
+  PERFORM pg_temp.act('head');
   j := chat.close_poll(v_p);
   PERFORM pg_temp.expect((j->'poll'->>'closed')::boolean, 'the maker closes the poll');
   PERFORM pg_temp.act('b');
@@ -338,8 +345,14 @@ END $$;
 
 -- 7. Message to task -------------------------------------------------------------------------
 DO $$
-DECLARE j jsonb; v_t uuid; v_t2 uuid;
+DECLARE j jsonb; v_t uuid; v_t2 uuid; v_t3 uuid;
 BEGIN
+  PERFORM pg_temp.root();
+  INSERT INTO public.del_tasks (title, role_group, assigned_to, assigned_by, task_date)
+  VALUES ('A member''s own task', 'test', current_setting('t.b_uid')::uuid, current_setting('t.a_uid')::uuid, current_date)
+  RETURNING id INTO v_t3;
+  PERFORM pg_temp.act('a');
+  PERFORM pg_temp.refused(format('SELECT chat.link_task(%L, %L)', pg_temp.v('m1'), v_t3), 'an ordinary member cannot make a task from a message');
   PERFORM pg_temp.root();
   INSERT INTO public.del_tasks (title, role_group, assigned_to, assigned_by, task_date)
   VALUES ('Check slab shuttering', 'test', current_setting('t.b_uid')::uuid, current_setting('t.head_uid')::uuid, current_date)

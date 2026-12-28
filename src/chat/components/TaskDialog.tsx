@@ -75,8 +75,8 @@ export function TaskDialog({ msg, conv, onClose }: { msg: Message; conv: Convers
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
-        <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center shrink-0">
+      <DialogContent className="hs-sheet hs-green p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
+        <div className="bg-[#008069] text-white pl-4 pr-12 py-2 min-h-14 flex flex-col justify-center shrink-0">
           <DialogTitle className="text-[17px] font-medium text-white">{t('Make a task')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('It goes into the Hub task list of the person you choose')}</DialogDescription>
         </div>

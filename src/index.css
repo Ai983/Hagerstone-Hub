@@ -58,3 +58,68 @@
     margin: 0;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Hagerstone Chat on phones (see src/chat/lib/viewport.ts)
+   --hs-vh / --hs-vtop are the visible part of the screen: they shrink when the
+   keyboard opens, so the chat and its pop-ups stay above it.
+   ───────────────────────────────────────────────────────────────────────────── */
+html.hs-chat-page,
+html.hs-chat-page body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.hs-chat-root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--hs-vtop, 0px);
+  height: var(--hs-vh, 100dvh);
+}
+/* An iPhone zooms the page in when a typing box has small text. 16px stops that. */
+@media (pointer: coarse) {
+  html.hs-chat-page input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  html.hs-chat-page textarea,
+  html.hs-chat-page select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 767px) {
+  /* a big pop-up (lists, forms, the admin panel) fills the visible screen */
+  .hs-sheet {
+    left: 0 !important;
+    top: var(--hs-vtop, 0px) !important;
+    width: 100vw !important;
+    max-width: none !important;
+    height: var(--hs-vh, 100dvh) !important;
+    max-height: none !important;
+    transform: none !important;
+    animation: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+  /* a small pop-up (a menu, a question) stays a card in the middle of the visible screen */
+  .hs-card {
+    top: calc(var(--hs-vtop, 0px) + var(--hs-vh, 100dvh) / 2) !important;
+    width: calc(100vw - 24px) !important;
+    max-height: calc(var(--hs-vh, 100dvh) - 24px) !important;
+    border-radius: 16px !important;
+  }
+}
+/* a strip that scrolls sideways without showing a scrollbar */
+.hs-no-scrollbar {
+  scrollbar-width: none;
+}
+.hs-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pop-ups with a green title bar: the close button sits on the green, so it is white. */
+.hs-green > button:last-child {
+  color: #fff;
+  opacity: 0.9;
+}
+.hs-green > button:last-child:hover {
+  opacity: 1;
+}

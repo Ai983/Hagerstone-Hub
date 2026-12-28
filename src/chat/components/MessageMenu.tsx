@@ -54,7 +54,9 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
   const canForward = live && boot.mode === 'on' && ['text', 'image', 'video', 'file', 'audio'].includes(msg.kind)
   const pinned = conv?.pinned_message?.id === msg.id
   const asksAck = msg.acks != null
-  const canAskAck = ordinary && boot.mode === 'on' && ((mine && writable) || !!conv?.can_manage)
+  // Ask to acknowledge, Make a task and Poll are for superadmins and chat admins only.
+  const workTools = boot.role === 'superadmin' || boot.role === 'admin'
+  const canAskAck = ordinary && boot.mode === 'on' && workTools && (writable || !!conv?.can_manage)
   const canClosePoll = live && msg.kind === 'poll' && !msg.poll?.closed && boot.mode === 'on' && ((mine && writable) || !!conv?.can_manage)
 
   const run = async (fn: () => Promise<void>) => {
@@ -81,7 +83,7 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="p-0 gap-0 max-w-xs sm:max-w-sm max-h-[94dvh] overflow-y-auto rounded-2xl">
+      <DialogContent className="hs-card p-0 gap-0 max-w-xs sm:max-w-sm max-h-[94dvh] overflow-y-auto rounded-2xl">
         <DialogTitle className="sr-only">{t('Message options')}</DialogTitle>
         <DialogDescription className="sr-only">{t('Choose what to do with this message')}</DialogDescription>
 
@@ -160,7 +162,7 @@ export function MessageMenu({ msg, conv, onClose, onReply, onEdit, onForward, on
                     <CheckCircle2 size={18} /> {t('Ask to acknowledge')}
                   </button>
                 )}
-                {ordinary && msg.kind !== 'poll' && (
+                {ordinary && workTools && msg.kind !== 'poll' && (
                   <button type="button" className={item} onClick={() => { onTask(msg); onClose() }}>
                     <ClipboardCheck size={18} /> {t('Make a task')}
                   </button>
