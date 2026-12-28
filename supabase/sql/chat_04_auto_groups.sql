@@ -9,6 +9,8 @@
 --   3. One group per active project  from public.projects (category = 'project'). They start
 --                                  empty: the Hub has no project team list, so a superadmin
 --                                  adds the people. Nobody sees an empty group.
+--   Superadmins and chat admins are in all of these as group admin (in a project group from
+--   the moment it has its first member). They can make anyone else group admin by hand.
 --
 -- A job runs every 10 minutes and keeps 1 and 2 in step with the Hub: a new joiner is
 -- added, a role change moves the person, a deactivated person is taken out. It never
@@ -108,12 +110,14 @@ BEGIN
   FOR r IN
     WITH people AS MATERIALIZED (SELECT * FROM chat._auto_people())
     SELECT c.id AS conv, c.last_seq, p.employee_id,
-           CASE WHEN c.origin = 'auto_company' THEN p.chat_role IN ('superadmin', 'admin')
-                ELSE p.is_head END AS lead
+           p.chat_role IN ('superadmin', 'admin') AS lead
       FROM chat.conversations c
-      JOIN people p ON c.origin = 'auto_company' OR (c.origin = 'auto_team' AND c.team = p.hub_role)
+      JOIN people p ON c.origin = 'auto_company'
+                    OR (c.origin = 'auto_team' AND (c.team = p.hub_role OR p.chat_role IN ('superadmin', 'admin')))
+                    OR (c.origin = 'auto_project' AND p.chat_role IN ('superadmin', 'admin')
+                        AND EXISTS (SELECT 1 FROM chat.members x WHERE x.conversation_id = c.id AND x.left_at IS NULL))
       LEFT JOIN chat.members m ON m.conversation_id = c.id AND m.employee_id = p.employee_id
-     WHERE c.origin IN ('auto_company', 'auto_team')
+     WHERE c.origin IN ('auto_company', 'auto_team', 'auto_project')
        AND (m.employee_id IS NULL OR m.left_at IS NOT NULL)
   LOOP
     INSERT INTO chat.members AS mm
@@ -129,21 +133,16 @@ BEGIN
   END LOOP;
 
   -- ── 3. Keep "who can post / manage" right ────────────────────────────────
-  -- Announcements: group admin exactly when the person is a chat admin or superadmin.
-  -- Team groups: the head of that team is always a group admin (others are left as set by hand).
+  -- Superadmins and chat admins are group admin in every group they are in.
+  -- Everyone else is left as set by hand ("Make group admin").
   FOR r IN
-    SELECT m.conversation_id AS conv, m.employee_id,
-           CASE WHEN c.origin = 'auto_team' OR p.chat_role IN ('superadmin', 'admin')
-                THEN 'admin' ELSE 'member' END AS want_role
+    SELECT m.conversation_id AS conv, m.employee_id
       FROM chat.members m
-      JOIN chat.conversations c ON c.id = m.conversation_id AND c.origin IN ('auto_company', 'auto_team')
-      JOIN chat._auto_people() p ON p.employee_id = m.employee_id
-     WHERE m.left_at IS NULL
-       AND ( (c.origin = 'auto_company'
-              AND m.role <> CASE WHEN p.chat_role IN ('superadmin', 'admin') THEN 'admin' ELSE 'member' END)
-          OR (c.origin = 'auto_team' AND c.team = p.hub_role AND p.is_head AND m.role <> 'admin') )
+      JOIN chat.conversations c ON c.id = m.conversation_id AND c.type = 'group' AND c.origin <> 'bot'
+      JOIN chat._auto_people() p ON p.employee_id = m.employee_id AND p.chat_role IN ('superadmin', 'admin')
+     WHERE m.left_at IS NULL AND m.role <> 'admin'
   LOOP
-    UPDATE chat.members SET role = r.want_role
+    UPDATE chat.members SET role = 'admin'
      WHERE conversation_id = r.conv AND employee_id = r.employee_id;
     v_changed := array_append(v_changed, r.conv);
   END LOOP;
@@ -157,7 +156,8 @@ BEGIN
      WHERE m.left_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM chat._auto_people() p
                         WHERE p.employee_id = m.employee_id
-                          AND (c.origin = 'auto_company' OR p.hub_role = c.team))
+                          AND (c.origin = 'auto_company' OR p.hub_role = c.team
+                               OR p.chat_role IN ('superadmin', 'admin')))
   LOOP
     PERFORM chat._send_to(r.employee_id, 'conversation',
                           jsonb_build_object('conversation_id', r.conv, 'reason', 'removed'));

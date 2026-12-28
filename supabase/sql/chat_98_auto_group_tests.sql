@@ -11,6 +11,13 @@ BEGIN;
 -- transaction only (the ROLLBACK at the end puts it back).
 UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
 
+-- Nobody has to be a chat admin on the live system: lend one ordinary member that role.
+INSERT INTO chat.user_roles (employee_id, role)
+SELECT e.id, 'admin' FROM public.employees e
+ WHERE e.is_active AND e.auth_user_id IS NOT NULL AND chat._role_of(e.id) = 'member'
+   AND NOT (chat._setting('auto_groups_exclude', '[]'::jsonb) ? e.id::text)
+ ORDER BY e.created_at DESC LIMIT 1;
+
 -- Actors: a superadmin, a chat admin (head), and an ordinary member who is in a team group.
 DO $$
 DECLARE r record;
@@ -68,9 +75,17 @@ BEGIN
   SELECT count(*) INTO wrong FROM chat.members m
     JOIN chat.conversations c ON c.id = m.conversation_id AND c.origin = 'auto_team'
     JOIN public.employees e ON e.id = m.employee_id
-   WHERE m.left_at IS NULL AND e.role <> c.team;
+   WHERE m.left_at IS NULL AND e.role <> c.team AND chat._group_role_for(e.id) = 'member';
   IF wrong > 0 THEN RAISE EXCEPTION 'TEST FAILED: % people are in a team group that is not their team', wrong; END IF;
   RAISE NOTICE 'ok: every eligible person is in Announcements and in their own team group only';
+
+  SELECT count(*) INTO missing FROM chat._auto_people() p
+    CROSS JOIN chat.conversations c
+   WHERE p.chat_role IN ('superadmin', 'admin') AND c.origin IN ('auto_company', 'auto_team')
+     AND NOT EXISTS (SELECT 1 FROM chat.members m WHERE m.conversation_id = c.id AND m.employee_id = p.employee_id
+                        AND m.left_at IS NULL AND m.role = 'admin');
+  IF missing > 0 THEN RAISE EXCEPTION 'TEST FAILED: % times a superadmin or chat admin is not group admin', missing; END IF;
+  RAISE NOTICE 'ok: every superadmin and chat admin is group admin of Announcements and all team groups';
 END $$;
 
 -- 2. Announcements: a member reads but cannot post; an admin can -----------------
@@ -206,7 +221,42 @@ BEGIN
   RAISE NOTICE 'ok: team groups always come back in step with the Hub';
 END $$;
 
--- 8. Switch --------------------------------------------------------------------
+-- 8. Group admins: made by hand they stay; superadmins come by themselves ---------
+SELECT pg_temp.act('sa');
+DO $$ BEGIN PERFORM chat.set_member_role(current_setting('t.team')::uuid, current_setting('t.a')::uuid, 'admin'); END $$;
+RESET ROLE;
+DO $$
+DECLARE missing int; v_a uuid := current_setting('t.a')::uuid; v_team uuid := current_setting('t.team')::uuid;
+BEGIN
+  PERFORM chat._sync_auto_groups();
+  IF NOT EXISTS (SELECT 1 FROM chat.members WHERE conversation_id = v_team AND employee_id = v_a AND role = 'admin') THEN
+    RAISE EXCEPTION 'TEST FAILED: the sync took away a group admin made by hand'; END IF;
+  RAISE NOTICE 'ok: a superadmin makes a member group admin, and the sync leaves it so';
+  SELECT count(*) INTO missing FROM chat._auto_people() p
+   WHERE p.chat_role IN ('superadmin', 'admin')
+     AND NOT EXISTS (SELECT 1 FROM chat.members m WHERE m.conversation_id = current_setting('t.project')::uuid
+                        AND m.employee_id = p.employee_id AND m.left_at IS NULL AND m.role = 'admin');
+  IF missing > 0 THEN RAISE EXCEPTION 'TEST FAILED: % superadmins are not group admin of a project group in use', missing; END IF;
+  IF EXISTS (SELECT 1 FROM chat.conversations c JOIN chat.members m ON m.conversation_id = c.id AND m.left_at IS NULL
+              WHERE c.origin = 'auto_project' GROUP BY c.id HAVING bool_and(chat._group_role_for(m.employee_id) = 'admin')) THEN
+    RAISE EXCEPTION 'TEST FAILED: superadmins were put into an empty project group'; END IF;
+  RAISE NOTICE 'ok: superadmins join a project group as group admin once it has a member, not before';
+END $$;
+
+-- 9. A role change reaches the groups at once -------------------------------------
+SELECT pg_temp.act('sa');
+DO $$ BEGIN PERFORM chat.set_user_role(current_setting('t.head')::uuid, 'member'); END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM chat.members m JOIN chat.conversations c ON c.id = m.conversation_id
+              WHERE m.employee_id = current_setting('t.head')::uuid AND c.origin LIKE 'auto_%' AND m.role = 'admin' AND m.left_at IS NULL)
+     OR (SELECT count(*) FROM chat.members m JOIN chat.conversations c ON c.id = m.conversation_id
+          WHERE m.employee_id = current_setting('t.head')::uuid AND c.origin = 'auto_team' AND m.left_at IS NULL) > 1 THEN
+    RAISE EXCEPTION 'TEST FAILED: a former chat admin kept group rights'; END IF;
+  RAISE NOTICE 'ok: a former chat admin loses the group admin mark and the other teams'' groups at once';
+END $$;
+
+-- 10. Switch --------------------------------------------------------------------
 DO $$
 DECLARE r jsonb;
 BEGIN

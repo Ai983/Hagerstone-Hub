@@ -169,7 +169,7 @@ export const api = {
   setUserRole: (employee: string, role: 'superadmin' | 'admin' | 'member' | null) =>
     rpc<string>('set_user_role', { p_employee: employee, p_role: role }),
   setSetting: (key: string, value: unknown) => rpc<null>('set_setting', { p_key: key, p_value: value }),
-  auditOpen: (id: string, reason: string) => rpc<string>('audit_open', { p_conversation: id, p_reason: reason }),
+  auditOpen: (id: string) => rpc<string>('audit_open', { p_conversation: id }),
   /** Bring the company / team / project groups in step with the Hub right now (it also runs by itself every 10 minutes). */
   syncGroupsNow: () =>
     rpc<{ groups_created?: number; people_added?: number; people_removed?: number; skipped?: string }>('sync_groups_now'),

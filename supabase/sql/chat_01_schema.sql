@@ -37,7 +37,6 @@ INSERT INTO chat.settings (key, value) VALUES
   ('delete_window_hours',   '48'),
   ('max_body_chars',        '8000'),
   ('rate_limit_per_10s',    '30'),
-  ('audit_grant_minutes',   '30'),
   -- Who may use chat (and Hub location): "everyone", or "pilot" = only the
   -- people listed in pilot_employees. A new install starts locked.
   ('access',                '"pilot"'),
@@ -45,8 +44,8 @@ INSERT INTO chat.settings (key, value) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- Chat roles. No row = role comes from the Hub (admin/founder → superadmin,
--- head/management → admin, else member). A row here overrides that.
+-- Superadmins and chat admins, named one by one. Everyone without a row here is a
+-- member (until 28 Dec 2026 the role came from the Hub role).
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS chat.user_roles (
   employee_id uuid PRIMARY KEY REFERENCES public.employees(id) ON DELETE CASCADE,

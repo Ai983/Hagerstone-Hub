@@ -47,17 +47,22 @@ BEGIN
   RETURN v;
 END $$;
 
+-- Superadmins and chat admins are named one by one in chat.user_roles (Chat admin > Roles).
+-- Since 28 Dec 2026 nobody gets a role from their Hub role any more: everyone else is a member.
 CREATE OR REPLACE FUNCTION chat._role_of(p_emp uuid)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT COALESCE(
     (SELECT ur.role FROM chat.user_roles ur
        JOIN public.employees e ON e.id = ur.employee_id AND e.is_active
       WHERE ur.employee_id = p_emp),
-    (SELECT CASE WHEN e.role IN ('admin','founder') THEN 'superadmin'
-                 WHEN e.is_head OR e.role = 'management' THEN 'admin'
-                 ELSE 'member' END
-       FROM public.employees e WHERE e.id = p_emp AND e.is_active),
+    (SELECT 'member' FROM public.employees e WHERE e.id = p_emp AND e.is_active),
     'none')
+$$;
+
+-- Superadmins and chat admins are group admin in every group they are in.
+CREATE OR REPLACE FUNCTION chat._group_role_for(p_emp uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT CASE WHEN chat._role_of(p_emp) IN ('superadmin','admin') THEN 'admin' ELSE 'member' END
 $$;
 
 CREATE OR REPLACE FUNCTION chat.my_role()
@@ -97,7 +102,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                   WHERE m.conversation_id = p_conv AND m.employee_id = p_me AND m.left_at IS NULL)
 $$;
 
--- Moderator = superadmin on any group, or on a private chat with a live audit grant.
+-- Moderator = superadmin on any group, or on a private chat they have opened with audit_open().
 -- A person's alerts chat with the bot counts as private.
 CREATE OR REPLACE FUNCTION chat._is_moderator(p_conv uuid, p_me uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -844,7 +849,7 @@ BEGIN
         EXISTS (SELECT 1 FROM chat.conversations c WHERE c.id = msg.conversation_id AND c.type = 'group') THEN
     NULL;                                  -- group admin or superadmin, in a group
   ELSIF chat._is_moderator(msg.conversation_id, v_me) THEN
-    NULL;                                  -- superadmin with an audit grant on a private chat
+    NULL;                                  -- superadmin who opened this private chat
   ELSIF v_own THEN
     RAISE EXCEPTION 'chat: the time to delete this message for everyone has passed' USING ERRCODE = '42501';
   ELSE
@@ -948,8 +953,8 @@ BEGIN
   VALUES ('group', v_title, NULLIF(btrim(COALESCE(p_description, '')), ''), COALESCE(p_only_admins_post, false), v_me)
   RETURNING id INTO v_id;
   INSERT INTO chat.members (conversation_id, employee_id, role, added_by) VALUES (v_id, v_me, 'admin', v_me);
-  INSERT INTO chat.members (conversation_id, employee_id, added_by)
-  SELECT v_id, e.id, v_me FROM public.employees e
+  INSERT INTO chat.members (conversation_id, employee_id, role, added_by)
+  SELECT v_id, e.id, chat._group_role_for(e.id), v_me FROM public.employees e
    WHERE e.id = ANY (COALESCE(p_member_ids, '{}'::uuid[])) AND e.id <> v_me
      AND e.is_active AND e.auth_user_id IS NOT NULL
   ON CONFLICT DO NOTHING;
@@ -974,13 +979,13 @@ BEGIN
   END IF;
 
   WITH ins AS (
-    INSERT INTO chat.members AS mm (conversation_id, employee_id, added_by, history_from_seq, last_read_seq, last_delivered_seq)
-    SELECT p_conversation, e.id, v_me,
+    INSERT INTO chat.members AS mm (conversation_id, employee_id, role, added_by, history_from_seq, last_read_seq, last_delivered_seq)
+    SELECT p_conversation, e.id, chat._group_role_for(e.id), v_me,
            CASE WHEN COALESCE(p_show_history, true) THEN 0 ELSE c.last_seq END, c.last_seq, c.last_seq
       FROM public.employees e
      WHERE e.id = ANY (COALESCE(p_member_ids, '{}'::uuid[])) AND e.is_active AND e.auth_user_id IS NOT NULL
     ON CONFLICT (conversation_id, employee_id) DO UPDATE
-       SET left_at = NULL, left_seq = NULL, added_by = v_me, joined_at = now(), role = 'member',
+       SET left_at = NULL, left_seq = NULL, added_by = v_me, joined_at = now(), role = EXCLUDED.role,
            history_from_seq = CASE WHEN COALESCE(p_show_history, true)
                                    THEN mm.history_from_seq ELSE c.last_seq END,
            last_read_seq = c.last_seq, last_delivered_seq = c.last_seq
@@ -1150,7 +1155,8 @@ BEGIN
   RETURN v_me;
 END $$;
 
--- p_role NULL removes the override, so the person goes back to their Hub-based role.
+-- p_role NULL = back to an ordinary member. The groups follow at once: a new superadmin or
+-- chat admin joins the automatic groups as group admin, a former one stops being it there.
 CREATE OR REPLACE FUNCTION chat.set_user_role(p_employee uuid, p_role text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_me uuid := chat._require_superadmin();
@@ -1167,6 +1173,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.employees e WHERE e.is_active AND chat._role_of(e.id) = 'superadmin') THEN
     RAISE EXCEPTION 'chat: there must be at least one superadmin' USING ERRCODE = '42501';
   END IF;
+  IF chat._group_role_for(p_employee) = 'member' THEN
+    UPDATE chat.members m SET role = 'member' FROM chat.conversations c
+     WHERE c.id = m.conversation_id AND c.origin IN ('auto_company', 'auto_team', 'auto_project')
+       AND m.employee_id = p_employee AND m.role = 'admin';
+  END IF;
+  PERFORM chat._sync_auto_groups();        -- chat_04_auto_groups.sql
   RETURN chat._role_of(p_employee);
 END $$;
 
@@ -1224,24 +1236,22 @@ BEGIN
       'active_today', (SELECT count(*) FROM chat.profiles WHERE last_seen_at > date_trunc('day', now()))));
 END $$;
 
--- Opens a private chat for the superadmin for a limited time. The reason and
--- the time are kept forever and shown in the audit log.
-CREATE OR REPLACE FUNCTION chat.audit_open(p_conversation uuid, p_reason text)
+-- Opens a private chat for a superadmin: one tap, no reason asked, no time limit
+-- (owner's decision, 28 Dec 2026; before that it needed a reason and lasted 30 minutes).
+-- Who opened which chat and when is still kept forever and shown in the audit log.
+-- A person who stops being superadmin loses the access at once (_is_moderator checks the role).
+DELETE FROM chat.settings WHERE key = 'audit_grant_minutes';
+CREATE OR REPLACE FUNCTION chat.audit_open(p_conversation uuid, p_reason text DEFAULT NULL)
 RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_me uuid := chat._require_superadmin();
-  v_reason text := NULLIF(btrim(COALESCE(p_reason, '')), '');
-  v_until timestamptz;
+  v_until timestamptz := 'infinity';
 BEGIN
-  IF v_reason IS NULL OR length(v_reason) < 5 THEN
-    RAISE EXCEPTION 'chat: a reason is required to open a private chat' USING ERRCODE = '22023';
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM chat.conversations WHERE id = p_conversation) THEN
     RAISE EXCEPTION 'chat: chat not found' USING ERRCODE = 'P0002';
   END IF;
-  v_until := now() + make_interval(mins => (chat._setting('audit_grant_minutes', '30') #>> '{}')::int);
   INSERT INTO chat.audit_grants (superadmin_id, conversation_id, reason, expires_at)
-  VALUES (v_me, p_conversation, v_reason, v_until);
+  VALUES (v_me, p_conversation, btrim(COALESCE(p_reason, '')), v_until);
   RETURN v_until;
 END $$;
 

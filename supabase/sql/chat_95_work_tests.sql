@@ -15,6 +15,13 @@ BEGIN;
 -- transaction only (the ROLLBACK at the end puts it back).
 UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
 
+-- Nobody has to be a chat admin on the live system: lend one ordinary member that role.
+INSERT INTO chat.user_roles (employee_id, role)
+SELECT e.id, 'admin' FROM public.employees e
+ WHERE e.is_active AND e.auth_user_id IS NOT NULL AND chat._role_of(e.id) = 'member'
+   AND NOT (chat._setting('auto_groups_exclude', '[]'::jsonb) ? e.id::text)
+ ORDER BY e.created_at DESC LIMIT 1;
+
 DO $$
 DECLARE r record; n int := 0; keys text[] := ARRAY['a','b','c'];
 BEGIN

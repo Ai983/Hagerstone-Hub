@@ -53,5 +53,21 @@ BEGIN
   RETURN jsonb_build_object('alerted', n);
 END $$;
 
+-- A message from the server itself (a failed backup) to every superadmin's "Hagerstone Bot" chat.
+-- Called by /opt/migration/scripts/04-backup.sh on the server.
+CREATE OR REPLACE FUNCTION chat._server_alert(p_text text)
+RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE r record; n int := 0;
+BEGIN
+  FOR r IN SELECT e.id FROM public.employees e
+            WHERE e.is_active AND chat._role_of(e.id) = 'superadmin' AND chat._allowed(e.id) LOOP
+    PERFORM chat._bot_post(r.id, NULL, left(p_text, 1000), NULL, NULL, 'Server watch');
+    n := n + 1;
+  END LOOP;
+  RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION chat._server_alert(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION chat._server_alert(text) TO service_role;
+
 REVOKE ALL ON FUNCTION chat._disk_report(numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION chat._disk_report(numeric, numeric, numeric) TO service_role;

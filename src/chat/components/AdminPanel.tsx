@@ -70,8 +70,6 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
   const [groupQuery, setGroupQuery] = useState('')
-  const [auditFor, setAuditFor] = useState<string | null>(null)
-  const [reason, setReason] = useState('')
 
   const load = useCallback(() => {
     api.adminOverview().then(setData).catch((e: Error) => toast.error(t(e.message)))
@@ -105,7 +103,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
   const mode = String(data?.settings.mode ?? 'on')
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) { setAuditFor(null); onClose() } }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o) { onClose() } }}>
       <DialogContent className="p-0 gap-0 max-w-2xl h-[90dvh] sm:h-[640px] max-h-[94dvh] flex flex-col overflow-hidden">
         <div className="bg-[#008069] text-white px-4 h-14 flex flex-col justify-center shrink-0">
           <DialogTitle className="text-[17px] font-medium text-white">{t('Chat admin')}</DialogTitle>
@@ -205,7 +203,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
           {data && tab === 'roles' && (
             <div>
               <p className="px-5 pt-4 text-xs text-[#667781]">
-                {t('Superadmin: can do anything. Admin: can create groups. "From Hub" follows the person\'s Hub role (admin and founder are superadmin; heads and management are admin).')}
+                {t('Superadmin: can do anything and read every chat. Admin: can create groups. Both are group admin in every group they are in. Everyone else is a member.')}
               </p>
               <div className="px-5 py-3">
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search name')} aria-label={t('Search people')} className="w-full rounded-lg bg-[#f0f2f5] px-3 h-9 text-sm outline-none" />
@@ -223,14 +221,13 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                     disabled={busy}
                     onChange={(e) => {
                       const v = e.target.value
-                      void run(() => api.setUserRole(p.id, v === 'hub' ? null : (v as Exclude<ChatRole, 'none'>)), 'Role updated').then(() => refreshPeople())
+                      void run(() => api.setUserRole(p.id, v as Exclude<ChatRole, 'none'>), 'Role updated').then(() => refreshPeople())
                     }}
                     className="rounded-md border border-[#d1d7db] text-sm h-8 px-2 bg-white"
                   >
                     <option value="superadmin">{t('Superadmin')}</option>
                     <option value="admin">{t('Admin')}</option>
                     <option value="member">{t('Member')}</option>
-                    <option value="hub">{t('From Hub (reset)')}</option>
                   </select>
                 </div>
               ))}
@@ -289,7 +286,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
           {data && tab === 'private' && (
             <div>
               <p className="px-5 pt-4 pb-2 text-xs text-[#667781]">
-                {t('Private chats are closed to you. Opening one needs a reason, gives access for 30 minutes, and is written to the audit log permanently.')}
+                {t('Tap Open to read a private chat. Each time one is opened, it is recorded in the audit log.')}
               </p>
               {data.private_chats.length === 0 && <p className="p-5 text-sm text-[#667781]">{t('No private chats yet.')}</p>}
               {data.private_chats.map((c) => (
@@ -299,27 +296,21 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                       <div className="text-sm text-[#111b21] truncate">{c.people.map((id) => personName(people, id)).join('  ↔  ')}</div>
                       <div className="text-xs text-[#667781]">{t('{n} messages', { n: c.messages })}{c.last_message_at ? ` · ${t('last {when}', { when: listTime(c.last_message_at) })}` : ''}</div>
                     </div>
-                    <button type="button" onClick={() => { setAuditFor(c.id); setReason('') }} className="text-sm text-[#008069] font-medium px-3 py-1.5 rounded-full hover:bg-[#f0f2f5]">
-                      {t('Open…')}
-                    </button>
-                  </div>
-                  {auditFor === c.id && (
-                    <form
-                      className="mt-2 flex gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        void run(() => api.auditOpen(c.id, reason), 'Access granted for 30 minutes').then((ok) => {
-                          if (ok) {
-                            onOpenChat(c.id)
-                            onClose()
-                          }
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        void run(() => api.auditOpen(c.id)).then((ok) => {
+                          if (!ok) return
+                          onOpenChat(c.id)
+                          onClose()
                         })
                       }}
+                      className="text-sm text-[#008069] font-medium px-3 py-1.5 rounded-full hover:bg-[#f0f2f5] disabled:opacity-40"
                     >
-                      <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('Reason (for the record)')} aria-label={t('Reason for opening this private chat')} className="flex-1 rounded-lg border border-[#d1d7db] px-3 h-9 text-sm outline-none focus:border-[#00a884]" />
-                      <button type="submit" disabled={busy || reason.trim().length < 5} className="rounded-lg bg-[#00a884] text-white text-sm px-4 disabled:opacity-40">{t('Open')}</button>
-                    </form>
-                  )}
+                      {t('Open')}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -335,7 +326,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
                     <div className="text-[#111b21]">
                       <Rich text="**{who}** opened {chat}" vars={{ who: personName(people, a.superadmin_id), chat: chat ? chat.people.map((id) => personName(people, id)).join(' ↔ ') : t('a group chat') }} />
                     </div>
-                    <div className="text-xs text-[#667781]">{new Date(a.granted_at).toLocaleString('en-IN')} · {t('Reason: {reason}', { reason: a.reason })}</div>
+                    <div className="text-xs text-[#667781]">{new Date(a.granted_at).toLocaleString('en-IN')}{a.reason ? ` · ${t('Reason: {reason}', { reason: a.reason })}` : ''}</div>
                   </div>
                 )
               })}

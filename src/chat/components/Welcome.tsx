@@ -19,7 +19,7 @@ export function Welcome() {
     },
     {
       icon: <ShieldCheck size={20} />,
-      text: 'Chat admins can moderate groups. A private chat can be opened by a super admin only with a written reason, and every such access is logged.',
+      text: 'This is not a personal chat app. Super admins can open and read any chat, including private chats. Opening a private chat is recorded.',
     },
     {
       icon: <Bot size={20} />,

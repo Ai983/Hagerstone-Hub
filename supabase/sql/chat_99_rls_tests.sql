@@ -15,6 +15,13 @@ BEGIN;
 -- transaction only (the ROLLBACK at the end puts it back).
 UPDATE chat.settings SET value = '"everyone"' WHERE key = 'access';
 
+-- Nobody has to be a chat admin on the live system: lend one ordinary member that role.
+INSERT INTO chat.user_roles (employee_id, role)
+SELECT e.id, 'admin' FROM public.employees e
+ WHERE e.is_active AND e.auth_user_id IS NOT NULL AND chat._role_of(e.id) = 'member'
+   AND NOT (chat._setting('auto_groups_exclude', '[]'::jsonb) ? e.id::text)
+ ORDER BY e.created_at DESC LIMIT 1;
+
 -- Actors ----------------------------------------------------------------------
 DO $$
 DECLARE r record; n int := 0; keys text[] := ARRAY['a','b','c'];
@@ -261,19 +268,19 @@ DO $$ BEGIN
   PERFORM chat.get_messages(current_setting('t.dm')::uuid);
   RAISE EXCEPTION 'TEST FAILED: superadmin read a private chat without the audit door';
 EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: superadmin cannot read a private chat directly'; END $$;
-DO $$ BEGIN
-  PERFORM chat.audit_open(current_setting('t.dm')::uuid, '');
-  RAISE EXCEPTION 'TEST FAILED: audit access without a reason';
-EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: audit access needs a reason'; END $$;
 DO $$
 DECLARE j jsonb;
 BEGIN
-  PERFORM chat.audit_open(current_setting('t.dm')::uuid, 'Test: complaint review');
+  IF chat.audit_open(current_setting('t.dm')::uuid) <> 'infinity' THEN RAISE EXCEPTION 'TEST FAILED: the access has a time limit'; END IF;
   j := chat.get_messages(current_setting('t.dm')::uuid);
   IF jsonb_array_length(j) <> 2 THEN RAISE EXCEPTION 'TEST FAILED: audit access did not open the chat'; END IF;
   j := chat.delete_message((j->1->>'id')::uuid, true);
   IF NOT (j->>'deleted_by_admin')::boolean THEN RAISE EXCEPTION 'TEST FAILED: admin delete not labelled'; END IF;
-  RAISE NOTICE 'ok: with a logged reason the superadmin can open the private chat and delete a message';
+  RAISE NOTICE 'ok: a superadmin opens a private chat without a reason or time limit, and can delete a message';
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(chat.admin_overview()->'audit_log') x
+                  WHERE x->>'conversation_id' = current_setting('t.dm')) THEN
+    RAISE EXCEPTION 'TEST FAILED: opening a private chat was not logged'; END IF;
+  RAISE NOTICE 'ok: opening a private chat is written to the audit log';
 END $$;
 SELECT pg_temp.act('head');
 DO $$ BEGIN
