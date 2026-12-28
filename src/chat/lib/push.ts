@@ -207,6 +207,58 @@ async function subscribe(employeeId: string, vapidKey: string, force: boolean): 
   refresh()
 }
 
+// ── a phone that is allowed but could not register keeps trying by itself ──
+// Seen on 28 Dec 2026: an Android phone on the office Wi-Fi got "push service error" from the
+// phone's own notification service 14 times in a row, and registered at once on mobile data.
+// So: try again whenever the network changes, when the app comes back to the screen, and
+// every two minutes while the app is open. It asks the person nothing.
+const RETRY_MS = 2 * 60_000
+const RETRY_MAX = 60
+let pending: { employeeId: string; vapidKey: string } | null = null
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+let retries = 0
+let retrying = false
+let retryHooked = false
+
+async function retryNow(): Promise<void> {
+  if (!pending || retrying || subscribed) return
+  if (!pushSupported() || Notification.permission !== 'granted' || !navigator.onLine) return
+  retrying = true
+  const { employeeId, vapidKey } = pending
+  try {
+    await subscribe(employeeId, vapidKey, true)
+    void api.reportError('push_enable_recovered', `after ${retries} more tries`)
+    stopRetry()
+  } catch {
+    retries += 1
+    if (retries >= RETRY_MAX) stopRetry()
+  } finally {
+    retrying = false
+  }
+}
+
+function stopRetry(): void {
+  pending = null
+  retries = 0
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = null
+}
+
+function keepTrying(employeeId: string, vapidKey: string): void {
+  pending = { employeeId, vapidKey }
+  if (!retryHooked) {
+    retryHooked = true
+    const soon = () => { setTimeout(() => void retryNow(), 3000) } // let the new network settle
+    window.addEventListener('online', soon)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon() })
+    ;(navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener('change', soon)
+  }
+  const tick = () => {
+    retryTimer = setTimeout(() => { void retryNow().finally(() => { if (pending) tick() }) }, RETRY_MS)
+  }
+  if (!retryTimer) tick()
+}
+
 /** On every chat start: keep an already-allowed device registered. Asks nothing. */
 export async function syncPush(employeeId: string, vapidKey: string | null | undefined): Promise<void> {
   refresh()
@@ -214,11 +266,21 @@ export async function syncPush(employeeId: string, vapidKey: string | null | und
   try {
     await subscribe(employeeId, vapidKey, false)
   } catch {
-    // offline or the push service is unreachable: the next start tries again
+    keepTrying(employeeId, vapidKey) // offline or the push service is unreachable
   }
 }
 
-export type EnableResult = 'on' | 'blocked' | 'dismissed' | 'unsupported' | 'failed'
+/** 'failed' = the phone's notification service refused; 'failed-brave' = the same, in the Brave browser (which blocks it until allowed). */
+export type EnableResult = 'on' | 'blocked' | 'dismissed' | 'unsupported' | 'failed' | 'failed-brave'
+
+/** Brave looks exactly like Chrome in its name; this is the one way to tell. */
+async function isBrave(): Promise<boolean> {
+  try {
+    return (await (navigator as Navigator & { brave?: { isBrave: () => Promise<boolean> } }).brave?.isBrave()) === true
+  } catch {
+    return false
+  }
+}
 
 /** The "Turn on notifications" button. Must be called from a tap (browsers require it). */
 export async function enablePush(employeeId: string, vapidKey: string | null | undefined): Promise<EnableResult> {
@@ -230,11 +292,15 @@ export async function enablePush(employeeId: string, vapidKey: string | null | u
   if (permission !== 'granted') return 'dismissed'
   try {
     await subscribe(employeeId, vapidKey, true)
+    stopRetry()
     return 'on'
   } catch (e) {
+    keepTrying(employeeId, vapidKey)
     // shows up in the superadmin Health tab, so a phone that cannot register is noticed
-    void api.reportError('push_enable_failed', `${phoneBrand() ?? platform()}: ${e instanceof Error ? e.message : String(e)}`)
-    return 'failed'
+    const [brave, brand] = await Promise.all([isBrave(), phoneBrand()])
+    const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+    void api.reportError('push_enable_failed', `${brave ? 'brave' : 'not-brave'} ${brand ?? platform()} ${isInstalled() ? 'app' : 'tab'} net=${(navigator as Navigator & { connection?: { type?: string } }).connection?.type ?? '?'} online=${navigator.onLine}: ${what}`)
+    return brave ? 'failed-brave' : 'failed'
   }
 }
 
@@ -243,6 +309,7 @@ export async function enablePush(employeeId: string, vapidKey: string | null | u
  * person's notification list, so it stops showing their messages.
  */
 export async function forgetPush(): Promise<void> {
+  stopRetry()
   subscribed = false
   localStorage.removeItem(SYNC_KEY)
   refresh()

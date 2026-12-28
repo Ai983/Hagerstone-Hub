@@ -74,6 +74,7 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
   const [busy, setBusy] = useState(false)
   const [brand, setBrand] = useState<PhoneBrand>(null)
   const [showBattery, setShowBattery] = useState(false)
+  const [failed, setFailed] = useState<null | 'brave' | 'service'>(null)
   const loc = useLocationState()
 
   useEffect(() => {
@@ -88,9 +89,10 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
     setBusy(true)
     const result = await enablePush(me, vapid)
     setBusy(false)
+    setFailed(result === 'failed-brave' ? 'brave' : result === 'failed' ? 'service' : null)
     if (result === 'on') toast.success(t('Notifications are on for this device'))
     else if (result === 'blocked') toast.error(t('Notifications are blocked in this browser. See the steps below.'))
-    else if (result === 'failed') toast.error(t('Could not turn on notifications. Check your internet and try again.'))
+    else if (result === 'failed' || result === 'failed-brave') toast.error(t('Could not turn on notifications. See the steps below.'))
   }
 
   const test = async () => {
@@ -106,6 +108,7 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
   }
 
   const notificationsOn = d.permission === 'granted' && d.subscribed
+  const help = notificationsOn ? null : failed
   const brands = brand ? [brand] : (Object.keys(BATTERY) as Exclude<PhoneBrand, null>[])
 
   return (
@@ -166,6 +169,26 @@ export function DeviceSetup({ open, onClose }: { open: boolean; onClose: () => v
               <>
                 <p>{t('Get a notification for new messages, even when the Hub is closed.')}</p>
                 <Action onClick={() => void turnOn()} busy={busy}><span className="inline-flex items-center gap-1.5"><BellRing size={15} /> {t('Turn on')}</span></Action>
+                {help === 'brave' && (
+                  <div className="mt-3 rounded-lg bg-[#fff4e5] text-[#5f4b1e] px-3 py-2" data-testid="push-help">
+                    <p className="font-medium">{t('The Brave browser is blocking notifications on this phone.')}</p>
+                    <ol className="list-decimal pl-4 mt-1 space-y-0.5">
+                      <li>{t('Easiest: open hub.hagerstone.com in Chrome and install the app from there.')}</li>
+                      <li>{t('Or in Brave: Settings → Privacy → turn on "Use Google services for push messaging", then close the app fully and open it again.')}</li>
+                    </ol>
+                  </div>
+                )}
+                {help === 'service' && (
+                  <div className="mt-3 rounded-lg bg-[#fff4e5] text-[#5f4b1e] px-3 py-2" data-testid="push-help">
+                    <p className="font-medium">{t('This phone could not finish the last step on this network. Chat keeps trying by itself. To finish now:')}</p>
+                    <ol className="list-decimal pl-4 mt-1 space-y-0.5">
+                      <li>{t('Switch Wi-Fi off, tap Turn on using mobile data, then switch Wi-Fi back on. This is needed only once.')}</li>
+                      <li>{t('Switch off any VPN, ad blocker or Private DNS on this device.')}</li>
+                      <li>{t('Update Chrome and Google Play services in the Play Store, then restart the phone.')}</li>
+                      <li>{t('Using another browser? Open hub.hagerstone.com in Chrome and install the app from there.')}</li>
+                    </ol>
+                  </div>
+                )}
               </>
             )}
           </Row>
