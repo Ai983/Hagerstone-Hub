@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeft, Check, Edit, RefreshCw, Send, UserPlus, UserX } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
+import { AlertTriangle, ArrowLeft, Check, Edit, FileSpreadsheet, FileText, RefreshCw, Send, UserPlus, UserX } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '../../lib/supabase'
 import { edgeFunctionError } from '../../lib/edgeFunctionError'
@@ -12,6 +12,12 @@ import { Input } from '../../components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { ROLE_LABELS } from '../../config/roles'
 import { canViewUserAccess } from '../../config/userAccess'
+import { DprSettingsPanel } from '../../components/dpr/DprSettingsPanel'
+import { EsiSettingsPanel } from '../../components/esi/EsiSettingsPanel'
+import { hasUnsaved, useDprDrafts } from '../../lib/dprDrafts'
+import { useEsiPermissions } from '../../lib/esiPermissions'
+import { useEsiAccess } from '../../lib/esi'
+import { useDprAccess } from '../../lib/dpr'
 import { SYSTEMS, accessFor, problemsFor, type Access, type SystemId, type UserAccessRow } from '../../lib/userAccess'
 import type { Employee, RoleId } from '../../types'
 
@@ -22,6 +28,15 @@ import type { Employee, RoleId } from '../../types'
 // who is on the list but is not an admin, gets it without the buttons that change things.
 
 type View = 'active' | 'attention' | 'removed'
+
+// Admins get three views of the same people. The tab is in the address
+// (?tab=esi), so it survives a reload and Back returns to it.
+const TABS = [
+  { id: 'systems', label: 'Systems' },
+  { id: 'esi', label: 'ESI' },
+  { id: 'dpr', label: 'DPR' },
+] as const
+type Tab = (typeof TABS)[number]['id']
 
 interface Person {
   id: string
@@ -102,6 +117,19 @@ export function EmployeesPage() {
   const queryClient = useQueryClient()
   const { employee: me, isAdmin } = useAuth()
   const seesAccess = canViewUserAccess(me)
+  const [params, setParams] = useSearchParams()
+  // DPR and ESI administration is narrower than Hub admin; the server says who.
+  const dprAccess = useDprAccess(isAdmin).data
+  const esiAccess = useEsiAccess().data
+  const dprAdmin = isAdmin && !!dprAccess?.is_admin
+  const esiAdmin = isAdmin && !!esiAccess?.is_admin
+  const tabs = TABS.filter((t) => t.id === 'systems' || (t.id === 'esi' ? esiAdmin : dprAdmin))
+  const tab: Tab = tabs.find((t) => t.id === params.get('tab'))?.id ?? 'systems'
+  const esi = useEsiPermissions(tab === 'esi')
+  const [dprDrafts] = useDprDrafts(me?.id ?? '')
+  const dprFetching = useIsFetching({ queryKey: ['dpr-settings'] }) + useIsFetching({ queryKey: ['dpr-sites'] })
+  const seesEsiReports = esiAdmin || !!esiAccess?.can_view
+  const seesDprReports = dprAdmin || !!dprAccess?.is_incharge
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [system, setSystem] = useState<SystemId | 'all'>('all')
@@ -130,6 +158,14 @@ export function EmployeesPage() {
   const reload = () => {
     queryClient.invalidateQueries({ queryKey: ['employees'] })
     queryClient.invalidateQueries({ queryKey: ['user-access-list'] })
+  }
+  // The Refresh button re-reads what the open tab shows. Unsaved DPR edits stay.
+  const refresh = () => {
+    if (tab === 'systems') return reload()
+    queryClient.invalidateQueries({ queryKey: ['employees'] })
+    for (const key of tab === 'esi' ? ['esi-permissions'] : ['dpr-settings', 'dpr-sites']) {
+      queryClient.invalidateQueries({ queryKey: [key] })
+    }
   }
 
   const sendOnboardingMutation = useMutation({
@@ -194,7 +230,8 @@ export function EmployeesPage() {
   }, [employees.data, accessList.data, isAdmin])
 
   const isLoading = (isAdmin && employees.isLoading) || (seesAccess && accessList.isLoading)
-  const isFetching = employees.isFetching || accessList.isFetching
+  const isFetching = tab === 'systems' ? employees.isFetching || accessList.isFetching
+    : tab === 'esi' ? employees.isFetching : dprFetching > 0
   const listError = (isAdmin ? employees.error : accessList.error) as { message?: string } | null
   // An admin can still manage people when only the access half fails to load.
   const showAccess = !!accessList.data
@@ -252,18 +289,32 @@ export function EmployeesPage() {
   return (
     <div className="min-h-screen bg-amber-50">
       <header className="bg-white border-b border-gray-100 px-4 sm:px-6 py-4">
-        <div className="max-w-[1500px] mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-[1500px] mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Button variant="ghost" size="sm" onClick={() => navigate('/dashboard')} aria-label="Dashboard">
               <ArrowLeft size={14} /> <span className="hidden sm:inline ml-1">Dashboard</span>
             </Button>
             <h1 className="font-semibold text-stone-800 truncate">Employee Management</h1>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Button variant="outline" size="sm" onClick={reload} disabled={isFetching} aria-label="Refresh">
+          <div className="ml-auto flex items-center gap-2 shrink-0">
+            <Button variant="outline" size="sm" onClick={refresh} disabled={isFetching} aria-label="Refresh">
               <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
               <span className="hidden sm:inline ml-1.5">Refresh</span>
             </Button>
+            {seesDprReports && (
+              <Button variant="outline" size="sm" onClick={() => navigate('/dpr/reports')} aria-label="DPR Reports">
+                <FileText size={14} />
+                <span className="ml-1.5 sm:hidden">DPR</span>
+                <span className="hidden sm:inline ml-1.5">DPR Reports</span>
+              </Button>
+            )}
+            {seesEsiReports && (
+              <Button variant="outline" size="sm" onClick={() => navigate('/esi/reports')} aria-label="ESI Reports">
+                <FileSpreadsheet size={14} />
+                <span className="ml-1.5 sm:hidden">ESI</span>
+                <span className="hidden sm:inline ml-1.5">ESI Reports</span>
+              </Button>
+            )}
             {isAdmin && (
               <Button size="sm" onClick={() => navigate('/admin/employees/add')} className="bg-amber-800 hover:bg-amber-700" aria-label="Add Employee">
                 <UserPlus size={14} /> <span className="hidden sm:inline ml-1.5">Add Employee</span>
@@ -274,6 +325,32 @@ export function EmployeesPage() {
       </header>
 
       <main className="max-w-[1500px] mx-auto px-4 sm:px-6 py-6">
+        {tabs.length > 1 && (
+          <div role="tablist" aria-label="Employee Management views" className="mb-5 flex gap-1 border-b border-amber-200">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setParams({ tab: t.id }, { replace: true })}
+                className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${tab === t.id ? 'border-amber-800 text-amber-900' : 'border-transparent text-stone-500 hover:text-stone-800'}`}
+              >
+                {t.label}
+                {t.id === 'dpr' && hasUnsaved(dprDrafts) && (
+                  <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-amber-600" aria-label="unsaved changes" title="Unsaved DPR changes" />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {tab === 'esi' && (
+          <EsiSettingsPanel employees={employees.data} loading={employees.isLoading}
+            error={employees.isError ? (employees.error as Error).message : null} esi={esi} />
+        )}
+        {tab === 'dpr' && <DprSettingsPanel />}
+
+        {tab === 'systems' && (<>
         <div className="flex flex-wrap items-center gap-3 mb-4">
           <div className="flex rounded-lg border border-amber-200 bg-white p-0.5" role="group" aria-label="Which people">
             {views.map((v) => (
@@ -394,6 +471,7 @@ export function EmployeesPage() {
             </ul>
           </>
         )}
+        </>)}
       </main>
     </div>
   )

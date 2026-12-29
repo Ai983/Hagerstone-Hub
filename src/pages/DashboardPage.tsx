@@ -3,10 +3,12 @@ import { useModules } from '../hooks/useModules'
 import { MODULE_REGISTRY } from '../config/modules'
 import { ModuleCard } from '../components/ModuleCard'
 import { Button } from '../components/ui/button'
-import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle, Users } from 'lucide-react'
+import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle, Users, FileText, HeartPulse, FileSpreadsheet } from 'lucide-react'
 import { canViewFounderSpend } from '../config/founderSpend'
 import { canViewUserAccess } from '../config/userAccess'
 import { canViewSnags } from '../lib/snags'
+import { useDprAccess } from '../lib/dpr'
+import { useEsiAccess } from '../lib/esi'
 import { isLeadership } from '../components/LeadershipRoute'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -46,6 +48,13 @@ export function DashboardPage() {
   // is_del_super() in the DB — founders and admins are delegation authorities
   // by role, so gating on the del_super flag alone hid the board from Dhruv.
   const isEmpBoard = !!employee?.del_super || role === 'founder' || isAdmin
+  // DPR: DPR admins manage settings; a Project In-charge (set on the DPR tab) gets
+  // the read-only reports for their sites. Nobody else sees the button.
+  const dprAccess = useDprAccess(!!employee)
+  const isDprIncharge = !!dprAccess.data?.is_incharge && !dprAccess.data.is_admin
+  // ESI: "ESI Form" and "ESI Access" are set per person on Employee Management.
+  // ESI admins open the reports from that page, so they get no extra button here.
+  const esiAccess = useEsiAccess().data
   const navActions: { key: string; label: string; Icon: typeof Settings; show: boolean; onClick: () => void; badge?: number }[] = [
     { key: 'chat',      label: 'Chat',         Icon: MessageCircle,  show: chatAccess.chat, onClick: () => navigate('/chat'), badge: chatUnread },
     { key: 'points',   label: 'My Points',    Icon: BarChart2,      show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-points') },
@@ -53,6 +62,8 @@ export function DashboardPage() {
     { key: 'verify',    label: 'Verify',       Icon: ClipboardList,  show: !!employee?.is_head || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/verify') },
     { key: 'leaderboard', label: 'Leaderboard', Icon: Trophy,        show: isLeadership(employee), onClick: () => navigate('/leaderboard') },
     { key: 'myscore',   label: 'My Scorecard', Icon: UserRound,      show: !!employee?.auth_user_id, onClick: () => navigate(`/employee/${employee?.auth_user_id}`) },
+    { key: 'esi',       label: 'ESI',          Icon: HeartPulse,     show: !!esiAccess?.can_fill, onClick: () => navigate('/esi') },
+    { key: 'esireports', label: 'ESI Reports', Icon: FileSpreadsheet, show: !esiAccess?.is_admin && !!esiAccess?.can_view, onClick: () => navigate('/esi/reports') },
     { key: 'approvals', label: 'Approvals',    Icon: ClipboardCheck, show: role === 'founder' || isAdmin, onClick: () => navigate('/approvals') },
     { key: 'founder',   label: 'Overview',     Icon: LineChart,      show: role === 'founder' || isAdmin, onClick: () => navigate('/founder') },
     { key: 'spend',     label: 'Project Spend', Icon: Wallet,        show: canViewFounderSpend(employee), onClick: () => navigate('/founder/spend') },
@@ -60,6 +71,8 @@ export function DashboardPage() {
     { key: 'command',   label: 'Command Center', Icon: Radar,        show: false, onClick: () => navigate('/command-center') },
     { key: 'employees', label: 'Employees',    Icon: Users,          show: isAdmin || canViewUserAccess(employee), onClick: () => navigate('/admin/employees') },
     { key: 'projects',  label: 'Projects',     Icon: FolderKanban,   show: isAdmin, onClick: () => navigate('/admin/projects') },
+    // Admins manage DPR from the DPR tab of Employee Management; this is the in-charge's way to reports.
+    { key: 'dpr',       label: 'DPR',          Icon: FileText,       show: isDprIncharge, onClick: () => navigate('/dpr/reports') },
   ].filter((a) => a.show)
 
   return (
