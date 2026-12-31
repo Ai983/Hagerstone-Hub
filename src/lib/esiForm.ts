@@ -1,7 +1,7 @@
 // ESI form: bilingual wording, normalisation and validation.
 //
 // The same rules are enforced again by public.esi_submit()
-// (supabase/sql/20261229130000_esi_module.sql), which is the authority. Keep
+// (supabase/sql/20261231120000_esi_labour.sql), which is the authority. Keep
 // the two in step; src/lib/esi.test.ts holds the cases both must agree on.
 
 /** [English, Hindi]. Every label and message is shown in both. */
@@ -11,6 +11,40 @@ export const bi = ([en, hi]: Bi) => `${en} / ${hi}`
 
 export const TEXT = {
   formTitle: ['ESI Form', 'ईएसआई फ़ॉर्म'],
+  labourTitle: ['Labour Management', 'श्रमिक प्रबंधन'],
+  add_labour: ['Add Labour', 'श्रमिक जोड़ें'],
+  total_labour: ['Total Labourers', 'कुल श्रमिक'],
+  submitted: ['Submitted', 'जमा हो गया'],
+  correction: ['Correction Required', 'सुधार आवश्यक'],
+  search_labour: ['Search by labour name', 'श्रमिक के नाम से खोजें'],
+  view_details: ['View Details', 'विवरण देखें'],
+  no_labour: ['No labourers added yet', 'अभी कोई श्रमिक नहीं जोड़ा गया'],
+  no_match: ['No labourer matches this search', 'इस खोज से कोई श्रमिक नहीं मिला'],
+  reason: ['What to correct', 'क्या सुधारना है'],
+  unfinished: ['Unfinished form', 'अधूरा फ़ॉर्म'],
+  unfinished_hint: [
+    'Photos were uploaded but the form was not submitted. The typed details were not saved.',
+    'फोटो अपलोड हुई थीं लेकिन फ़ॉर्म जमा नहीं हुआ। लिखी हुई जानकारी सेव नहीं हुई।',
+  ],
+  photos: ['Photos', 'फोटो'],
+  started_on: ['Started on', 'शुरू करने की तारीख'],
+  continue: ['Continue', 'जारी रखें'],
+  discard: ['Delete photos', 'फोटो हटाएँ'],
+  discard_confirm: ['Delete the photos of this unfinished form?', 'क्या इस अधूरे फ़ॉर्म की फोटो हटानी हैं?'],
+  earlier: ['Earlier form', 'पुराना फ़ॉर्म'],
+  earlier_hint: [
+    'Sent before labour forms were introduced. It is not counted as a labourer until an administrator confirms whose details it holds.',
+    'यह फ़ॉर्म श्रमिक फ़ॉर्म शुरू होने से पहले भेजा गया था। जब तक एडमिन पुष्टि न करे कि इसमें किसकी जानकारी है, इसे श्रमिक में नहीं गिना जाएगा।',
+  ],
+  labour_hint: [
+    'Enter the details of the labourer, not your own.',
+    'श्रमिक की जानकारी लिखें, अपनी नहीं।',
+  ],
+  family_hint: [
+    'Enter the complete name of each family member exactly as it is in their official documents.',
+    'परिवार के हर सदस्य का पूरा नाम वैसा ही लिखें जैसा उनके सरकारी दस्तावेज़ों में है।',
+  ],
+  labour_list: ['Labour list', 'श्रमिक सूची'],
   personal: ['Personal Details', 'व्यक्तिगत जानकारी'],
   bank: ['Bank Details', 'बैंक विवरण'],
   family: ['Family Details', 'परिवार का विवरण'],
@@ -37,29 +71,29 @@ export const TEXT = {
   remove: ['Remove', 'हटाएँ'],
   no_members: ['No family members added', 'परिवार का कोई सदस्य नहीं जोड़ा गया'],
   middle_hint: [
-    "Enter your father's or husband's name if it is part of your registered name.",
-    'यदि पिता या पति का नाम आपके दर्ज नाम का हिस्सा है, तो वह लिखें।',
+    "Enter the father's or husband's name if it is part of the labourer's registered name.",
+    'यदि पिता या पति का नाम श्रमिक के दर्ज नाम का हिस्सा है, तो वह लिखें।',
   ],
   optional: ['Optional', 'वैकल्पिक'],
   select: ['Select', 'चुनें'],
   write_hint: ['You can write in English or Hindi.', 'आप अंग्रेज़ी या हिंदी में लिख सकते हैं।'],
   // Data-use notice. The wording needs the company's approval before release.
-  notice_title: ['How your information is used', 'आपकी जानकारी का उपयोग कैसे होता है'],
+  notice_title: ["How the labourer's information is used", 'श्रमिक की जानकारी का उपयोग कैसे होता है'],
   notice_purpose: [
-    'Hagerstone collects these details, including Aadhaar, PAN, bank and family details, for ESI (Employees’ State Insurance) registration and the related records.',
-    'हैगरस्टोन यह जानकारी (आधार, पैन, बैंक और परिवार के विवरण सहित) ईएसआई (कर्मचारी राज्य बीमा) पंजीकरण और उससे जुड़े रिकॉर्ड के लिए लेता है।',
+    'Hagerstone collects these details, including Aadhaar, PAN, bank and family details, for ESI (Employees’ State Insurance) registration and the related records. Please explain this to the labourer before you fill in the form.',
+    'हैगरस्टोन यह जानकारी (आधार, पैन, बैंक और परिवार के विवरण सहित) ईएसआई (कर्मचारी राज्य बीमा) पंजीकरण और उससे जुड़े रिकॉर्ड के लिए लेता है। फ़ॉर्म भरने से पहले श्रमिक को यह ज़रूर बताएँ।',
   ],
   notice_access: [
-    'Your submitted form can be seen and downloaded by Hub administrators and by people given ESI Access. Opening your details, downloading them and reopening your form are recorded.',
-    'आपका जमा किया गया फ़ॉर्म हब के एडमिन और ईएसआई एक्सेस वाले लोग देख और डाउनलोड कर सकते हैं। आपका विवरण खोलना, डाउनलोड करना और फ़ॉर्म दोबारा खोलना दर्ज किया जाता है।',
+    'A submitted form can be seen by you, and seen and downloaded by ESI administrators and by people given ESI Access. When they open the details, download them or reopen the form, it is recorded.',
+    'जमा किया गया फ़ॉर्म आप देख सकते हैं, और ईएसआई एडमिन तथा ईएसआई एक्सेस वाले लोग देख और डाउनलोड कर सकते हैं। उनके द्वारा विवरण खोलना, डाउनलोड करना और फ़ॉर्म दोबारा खोलना दर्ज किया जाता है।',
   ],
   notice_contact: [
     'For questions or corrections, contact HR or Finance.',
     'किसी प्रश्न या सुधार के लिए एचआर या फ़ाइनेंस से संपर्क करें।',
   ],
   notice_documents: [
-    'You also upload photos of your Aadhaar card, PAN card and bank passbook so that Finance can check these details. They are stored privately, can be opened only by you, Hub administrators and people given ESI Access, and each opening is recorded. They are not read by any automatic system.',
-    'आप अपने आधार कार्ड, पैन कार्ड और बैंक पासबुक की फोटो भी अपलोड करते हैं ताकि फ़ाइनेंस इन विवरणों की जाँच कर सके। इन्हें निजी रूप से रखा जाता है, केवल आप, हब एडमिन और ईएसआई एक्सेस वाले लोग खोल सकते हैं, और हर बार खोलना दर्ज होता है। कोई स्वचालित सिस्टम इन्हें नहीं पढ़ता।',
+    'You also upload photos of the labourer’s Aadhaar card, PAN card and bank passbook so that Finance can check these details. They are stored privately, can be opened only by you, ESI administrators and people given ESI Access, and each opening is recorded. They are not read by any automatic system.',
+    'आप श्रमिक के आधार कार्ड, पैन कार्ड और बैंक पासबुक की फोटो भी अपलोड करते हैं ताकि फ़ाइनेंस इन विवरणों की जाँच कर सके। इन्हें निजी रूप से रखा जाता है, केवल आप, ईएसआई एडमिन और ईएसआई एक्सेस वाले लोग खोल सकते हैं, और हर बार खोलना दर्ज होता है। कोई स्वचालित सिस्टम इन्हें नहीं पढ़ता।',
   ],
   take_photo: ['Take photo', 'फोटो खींचें'],
   choose_photo: ['Choose from gallery or computer', 'गैलरी या कंप्यूटर से चुनें'],
@@ -85,7 +119,7 @@ export const TEXT = {
   required: ['Required', 'अनिवार्य'],
   keep_photo: ['Keep the earlier photo', 'पहले वाली फोटो रखें'],
   review: ['Review', 'जाँच करें'],
-  review_title: ['Check your details before you submit', 'जमा करने से पहले अपनी जानकारी जाँचें'],
+  review_title: ['Check the details before you submit', 'जमा करने से पहले जानकारी जाँचें'],
   edit: ['Edit', 'बदलें'],
   submit: ['Final Submit', 'अंतिम रूप से जमा करें'],
   submit_warning: [
@@ -97,24 +131,24 @@ export const TEXT = {
   check_status: ['Check status', 'स्थिति जाँचें'],
   loading: ['Loading', 'लोड हो रहा है'],
   dashboard: ['Dashboard', 'डैशबोर्ड'],
-  success: ['Your ESI form has been submitted', 'आपका ईएसआई फ़ॉर्म जमा हो गया है'],
+  success: ['The ESI form has been submitted', 'ईएसआई फ़ॉर्म जमा हो गया है'],
   submitted_on: ['Submitted on', 'जमा करने की तारीख'],
   read_only: [
-    'This form is read-only. To correct something, ask your administrator to reopen it.',
-    'इस फ़ॉर्म को बदला नहीं जा सकता। सुधार के लिए अपने एडमिन से इसे दोबारा खोलने को कहें।',
+    'This form is read-only. To correct something, ask Finance or an ESI administrator to reopen it.',
+    'इस फ़ॉर्म को बदला नहीं जा सकता। सुधार के लिए फ़ाइनेंस या ईएसआई एडमिन से इसे दोबारा खोलने को कहें।',
   ],
   reopened: [
-    'Your administrator reopened this form. Correct your details and submit again.',
-    'आपके एडमिन ने यह फ़ॉर्म दोबारा खोला है। अपनी जानकारी सुधारें और फिर से जमा करें।',
+    'This form was reopened for correction. Correct the details and submit again.',
+    'यह फ़ॉर्म सुधार के लिए दोबारा खोला गया है। जानकारी सुधारें और फिर से जमा करें।',
   ],
   fix_errors: ['Please correct the marked fields', 'कृपया निशान लगी जानकारी सुधारें'],
   load_failed: ['The form could not be loaded', 'फ़ॉर्म लोड नहीं हो सका'],
   not_saved: [
-    'No reply from the server. We checked: your form is NOT saved yet. Your details are still here. Please submit again.',
-    'सर्वर से जवाब नहीं मिला। हमने जाँचा: आपका फ़ॉर्म अभी जमा नहीं हुआ है। आपकी जानकारी यहीं है। कृपया फिर से जमा करें।',
+    'No reply from the server. We checked: the form is NOT saved yet. The details are still here. Please submit again.',
+    'सर्वर से जवाब नहीं मिला। हमने जाँचा: फ़ॉर्म अभी जमा नहीं हुआ है। जानकारी यहीं है। कृपया फिर से जमा करें।',
   ],
   unknown: [
-    'No reply from the server, and we could not check whether your form was saved. Check your internet, then tap "Check status". Do not close this page.',
+    'No reply from the server, and we could not check whether the form was saved. Check your internet, then tap "Check status". Do not close this page.',
     'सर्वर से जवाब नहीं मिला और हम जाँच नहीं सके कि फ़ॉर्म जमा हुआ या नहीं। इंटरनेट जाँचें, फिर "स्थिति जाँचें" दबाएँ। यह पेज बंद न करें।',
   ],
 } as const satisfies Record<string, Bi>
@@ -284,12 +318,12 @@ export function validateForm(f: EsiFormData, today = todayIst()): EsiErrors {
   const maxLength = (key: string, v: string, max: number) =>
     need(key, [...v].length <= max, ['This text is too long', 'यह जानकारी बहुत लंबी है'])
 
-  need('first_name', !!f.first_name, ['Enter your first name', 'अपना पहला नाम दर्ज करें'])
+  need('first_name', !!f.first_name, ['Enter the first name', 'पहला नाम दर्ज करें'])
   need('first_name', isName(f.first_name), ['Enter a valid name', 'सही नाम दर्ज करें'])
   maxLength('first_name', f.first_name, 100)
   maxLength('middle_name', f.middle_name, 100)
   need('last_name', f.no_surname || !!f.last_name,
-    ['Enter your last name, or tick "No surname"', 'अपना उपनाम दर्ज करें, या "उपनाम नहीं है" चुनें'])
+    ['Enter the last name, or tick "No surname"', 'उपनाम दर्ज करें, या "उपनाम नहीं है" चुनें'])
   need('last_name', f.no_surname || isName(f.last_name), ['Enter a valid name', 'सही नाम दर्ज करें'])
   maxLength('last_name', f.last_name, 100)
 
@@ -303,19 +337,19 @@ export function validateForm(f: EsiFormData, today = todayIst()): EsiErrors {
     ['Date of joining must be after date of birth', 'नियुक्ति की तिथि जन्म तिथि के बाद होनी चाहिए'])
 
   need('mobile', /^[0-9]{10}$/.test(f.mobile), ['Mobile number must be 10 digits', 'मोबाइल नंबर 10 अंकों का होना चाहिए'])
-  need('permanent_address', !!f.permanent_address, ['Enter your permanent address', 'अपना स्थायी पता दर्ज करें'])
+  need('permanent_address', !!f.permanent_address, ['Enter the permanent address', 'स्थायी पता दर्ज करें'])
   maxLength('permanent_address', f.permanent_address, 500)
-  need('current_address', !!f.current_address, ['Enter your current address', 'अपना वर्तमान पता दर्ज करें'])
+  need('current_address', !!f.current_address, ['Enter the current address', 'वर्तमान पता दर्ज करें'])
   maxLength('current_address', f.current_address, 500)
-  need('gender', f.gender in GENDERS, ['Select your gender', 'अपना लिंग चुनें'])
-  need('marital_status', f.marital_status in MARITAL_STATUSES, ['Select your marital status', 'अपनी वैवाहिक स्थिति चुनें'])
+  need('gender', f.gender in GENDERS, ['Select the gender', 'लिंग चुनें'])
+  need('marital_status', f.marital_status in MARITAL_STATUSES, ['Select the marital status', 'वैवाहिक स्थिति चुनें'])
   need('aadhaar', /^[0-9]{12}$/.test(f.aadhaar), ['Aadhaar number must be 12 digits', 'आधार नंबर 12 अंकों का होना चाहिए'])
-  need('pan', !!f.pan, ['Enter your PAN number', 'अपना पैन नंबर दर्ज करें'])
+  need('pan', !!f.pan, ['Enter the PAN number', 'पैन नंबर दर्ज करें'])
   need('pan', /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(f.pan), ['PAN must look like ABCDE1234F', 'पैन ABCDE1234F जैसा होना चाहिए'])
-  need('bank_account', !!f.bank_account, ['Enter your bank account number', 'अपना बैंक खाता नंबर दर्ज करें'])
+  need('bank_account', !!f.bank_account, ['Enter the bank account number', 'बैंक खाता नंबर दर्ज करें'])
   need('bank_account', /^[0-9]{1,40}$/.test(f.bank_account),
     ['Bank account number must contain digits only', 'बैंक खाता संख्या में केवल अंक होने चाहिए'])
-  need('ifsc', !!f.ifsc, ['Enter your bank IFSC code', 'अपने बैंक का IFSC कोड दर्ज करें'])
+  need('ifsc', !!f.ifsc, ['Enter the bank IFSC code', 'बैंक का IFSC कोड दर्ज करें'])
   need('ifsc', /^[A-Z]{4}0[A-Z0-9]{6}$/.test(f.ifsc), ['IFSC must look like SBIN0001234', 'IFSC कोड SBIN0001234 जैसा होना चाहिए'])
   need('family', f.family.length <= 100, ['Too many family members', 'परिवार के सदस्य बहुत अधिक हैं'])
 

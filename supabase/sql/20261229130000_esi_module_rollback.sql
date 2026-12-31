@@ -5,7 +5,8 @@
 -- 20261229140000_esi_documents.sql; the stored files are not touched). Run on the LIVE server only
 -- (LIVE-SERVER.md), as role postgres. Nothing else depends on the module.
 --
--- ORDER: first deploy the previous Hub frontend, then run this.
+-- ORDER: first deploy the previous Hub frontend, then run
+-- 20261231120000_esi_labour_rollback.sql with its two companion files, then this.
 --
 -- Two levels:
 --   A. Switch ESI off but keep every record (instantly reversible by an admin):
@@ -33,6 +34,14 @@ begin
   end if;
   if to_regclass('esi.documents') is not null then
     select count(*) into v_docs from esi.documents;
+  end if;
+  -- Labour forms set aside by 20261231120000_esi_labour_rollback.sql count too.
+  if to_regclass('esi.parked_submissions') is not null then
+    execute 'select $1 + count(*) from esi.parked_submissions' into v_forms using v_forms;
+    execute 'select $1 + count(*) from esi.parked_documents' into v_docs using v_docs;
+  end if;
+  if to_regprocedure('public.esi_my_labour()') is not null then
+    raise exception 'Nothing was removed. Run 20261231120000_esi_labour_rollback.sql first.';
   end if;
   if v_forms + v_log + v_docs > 0 and coalesce(current_setting('esi.confirm_delete', true), '') <> 'yes' then
     raise exception 'Nothing was removed. This would delete % ESI submission(s), % audit entries and % document record(s). Back them up, then: set esi.confirm_delete = ''yes'';', v_forms, v_log, v_docs;

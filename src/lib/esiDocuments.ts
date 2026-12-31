@@ -20,8 +20,8 @@ const headers = async () => {
 /** The file each of the next submit uses; `staged` means not yet submitted. */
 export type MyDocuments = Partial<Record<DocType, { id: string; staged: boolean }>>
 
-export async function fetchMyEsiDocuments(): Promise<MyDocuments> {
-  const { data, error } = await supabase.rpc('esi_my_documents')
+export async function fetchMyEsiDocuments(formId: string): Promise<MyDocuments> {
+  const { data, error } = await supabase.rpc('esi_my_documents', { p_form_id: formId })
   if (error) throw new EsiError(error)
   return data as MyDocuments
 }
@@ -38,7 +38,8 @@ async function ask(body: unknown): Promise<Response> {
 }
 
 export const fetchEsiDocument = (documentId: string) => ask({ action: 'view', document_id: documentId }).then((r) => r.blob())
-export const removeEsiDocument = (docType: DocType) => ask({ action: 'remove', doc_type: docType })
+/** Takes back a photo not yet submitted; without a kind, all of the form's. */
+export const removeEsiDocument = (formId: string, docType?: DocType) => ask({ action: 'remove', form_id: formId, doc_type: docType })
 
 /**
  * Turns a chosen photo the right way up and saves it as a fresh JPEG, which
@@ -78,8 +79,9 @@ export async function prepareImage(file: File): Promise<Blob> {
 }
 
 /** Uses XMLHttpRequest because it reports upload progress. */
-export async function uploadEsiDocument(docType: DocType, photo: Blob, onProgress: (percent: number) => void): Promise<void> {
+export async function uploadEsiDocument(formId: string, docType: DocType, photo: Blob, onProgress: (percent: number) => void): Promise<void> {
   const form = new FormData()
+  form.append('form_id', formId)
   form.append('doc_type', docType)
   form.append('file', photo, 'photo.jpg')
   const auth = await headers()

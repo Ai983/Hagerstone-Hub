@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { EsiDetails } from '../../components/esi/EsiDetails'
@@ -9,7 +9,7 @@ import { EsiDocumentUpload } from '../../components/esi/EsiDocumentUpload'
 import { EsiDocumentView } from '../../components/esi/EsiDocumentView'
 import { fetchMyEsiDocuments } from '../../lib/esiDocuments'
 import { useAuth } from '../../hooks/useAuth'
-import { ESI_PRIVATE_QUERY, EsiError, fetchMyEsiForm, submitEsiForm, type EsiRecord } from '../../lib/esi'
+import { ESI_PRIVATE_QUERY, EsiError, fetchMyEsiForm, istDay, submitEsiForm, type EsiRecord } from '../../lib/esi'
 import {
   DOCUMENTS, DOC_TYPES, GENDERS, MARITAL_STATUSES, RELATIONSHIPS, TEXT, bi, emptyForm, emptyMember, formatDate,
   missingDocuments, normaliseForm, toStandardDigits, todayIst, validateForm,
@@ -57,13 +57,21 @@ function Choice({ id, value, options, onChange, invalid }: {
   )
 }
 
+/** One labourer's form. A new one gets its id on the labour page, before anything is sent. */
 export function EsiFormPage() {
+  const { formId = '' } = useParams()
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(formId)) return <Navigate to="/esi" replace />
+  // The key gives every form a page of its own: nothing typed for one labourer can reach the next.
+  return <LabourForm key={formId} formId={formId} />
+}
+
+function LabourForm({ formId }: { formId: string }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { employee } = useAuth()
   const mine = useQuery({
-    queryKey: ['esi-my-form', employee?.id],
-    queryFn: fetchMyEsiForm,
+    queryKey: ['esi-my-form', employee?.id, formId],
+    queryFn: () => fetchMyEsiForm(formId),
     ...ESI_PRIVATE_QUERY,
     // A background re-read must never overwrite what is being typed.
     refetchOnWindowFocus: false,
@@ -76,7 +84,6 @@ export function EsiFormPage() {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [needsCheck, setNeedsCheck] = useState(false)
-  const [justSaved, setJustSaved] = useState(false)
   const sending = useRef(false)
   const requestId = useRef(newRequestId())
 
@@ -87,8 +94,8 @@ export function EsiFormPage() {
   // The photos the server holds for this form. Uploads are saved as they happen,
   // so a reload or a lost connection does not lose them.
   const docs = useQuery({
-    queryKey: ['esi-my-documents', employee?.id],
-    queryFn: fetchMyEsiDocuments,
+    queryKey: ['esi-my-documents', employee?.id, formId],
+    queryFn: () => fetchMyEsiDocuments(formId),
     enabled: editing,
     ...ESI_PRIVATE_QUERY,
     refetchOnWindowFocus: false,
@@ -149,24 +156,20 @@ export function EsiFormPage() {
     window.scrollTo(0, 0)
   }
 
-  const saved = async () => {
-    setNeedsCheck(false)
-    setProblem(null)
-    setJustSaved(true)
-    setForm(null)
-    setStep('edit')
-    await mine.refetch()
+  // Back to the labour list, which says that the form was saved. Nothing about
+  // the labourer is put in the address or the browser history.
+  const saved = () => {
     queryClient.invalidateQueries({ queryKey: ['esi-reports'] })
-    window.scrollTo(0, 0)
+    navigate('/esi', { replace: true, state: { saved: true } })
   }
 
   // The reply was lost. Ask the server what it holds before allowing another try.
   const checkOutcome = async () => {
     setBusy(true)
     try {
-      const now = await fetchMyEsiForm()
+      const now = await fetchMyEsiForm(formId)
       if (now.submission?.status === 'submitted' && now.submission.last_request_id === requestId.current) {
-        await saved()
+        saved()
       } else {
         setNeedsCheck(false)
         setProblem(bi(TEXT.not_saved))
@@ -192,8 +195,8 @@ export function EsiFormPage() {
         setStep('edit')
         return
       }
-      await submitEsiForm(requestId.current, normaliseForm(form))
-      await saved()
+      await submitEsiForm(formId, requestId.current, normaliseForm(form))
+      saved()
     } catch (e) {
       const err = e instanceof EsiError ? e : new EsiError({ message: String(e) })
       if (err.field === 'duplicate') {
@@ -234,7 +237,7 @@ export function EsiFormPage() {
   )
 
   const photo = (type: DocType) => (
-    <EsiDocumentUpload type={type} current={docs.data?.[type]} error={errors[`document.${type}`]}
+    <EsiDocumentUpload formId={formId} type={type} current={docs.data?.[type]} error={errors[`document.${type}`]}
       onBusy={(t, b) => setUploading((u) => (!!u[t] === b ? u : { ...u, [t]: b }))}
       onFailed={(t, f) => setFailedDocs((u) => (!!u[t] === f ? u : { ...u, [t]: f }))}
       onChanged={async () => {
@@ -261,7 +264,7 @@ export function EsiFormPage() {
     <div className="min-h-screen bg-amber-50">
       <header className="bg-white border-b border-gray-100 px-4 py-3">
         <div className="max-w-2xl mx-auto flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => navigate('/dashboard')} aria-label={bi(TEXT.dashboard)}>
+          <Button variant="ghost" size="sm" onClick={() => navigate('/esi')} aria-label={bi(TEXT.labour_list)}>
             <ArrowLeft size={14} />
           </Button>
           <h1 className="font-semibold text-stone-800">{bi(TEXT.formTitle)}</h1>
@@ -269,12 +272,6 @@ export function EsiFormPage() {
       </header>
 
       <main className="max-w-2xl mx-auto px-4 py-4 space-y-3">
-        {mine.data && (
-          <p className="text-xs text-stone-500">
-            {[mine.data.employee_name, mine.data.employee_code].filter(Boolean).join(' · ')}
-          </p>
-        )}
-
         <section data-testid="esi-notice" aria-labelledby="esi-notice-title"
           className="space-y-1.5 rounded-xl border border-gray-200 bg-white p-4 text-xs text-stone-600">
           <h2 id="esi-notice-title" className="text-sm font-semibold text-stone-800">{bi(TEXT.notice_title)}</h2>
@@ -283,11 +280,6 @@ export function EsiFormPage() {
           ))}
         </section>
 
-        {justSaved && (
-          <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-            <CheckCircle2 size={18} className="shrink-0" aria-hidden="true" /> {bi(TEXT.success)}
-          </div>
-        )}
         {problem && (
           <div role="alert" className="rounded-xl border border-red-200 bg-white p-4 text-sm text-red-700">
             {problem}
@@ -309,13 +301,13 @@ export function EsiFormPage() {
         ) : locked && submission ? (
           <>
             <p className="rounded-xl border border-amber-200 bg-white p-4 text-sm text-stone-600">
-              {bi(TEXT.submitted_on)}: <strong>{formatDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(submission.submitted_at)))}</strong>
+              {bi(TEXT.submitted_on)}: <strong>{istDay(submission.submitted_at)}</strong>
               <br />{bi(TEXT.read_only)}
             </p>
             <EsiDetails data={submission}
               renderDocument={(t) => <EsiDocumentView id={submission.documents?.[t]} name={DOCUMENTS[t].name} />} />
           </>
-        ) : justSaved || !form ? null /* saved, even if re-reading it failed: never offer the form again */ : step === 'review' ? (
+        ) : !form ? null : step === 'review' ? (
           <>
             <h2 className="text-sm font-semibold text-stone-800">{bi(TEXT.review_title)}</h2>
             <EsiDetails data={form}
@@ -335,8 +327,14 @@ export function EsiFormPage() {
         ) : (
           <form noValidate className="space-y-3" onSubmit={(e) => { e.preventDefault(); review() }}>
             {submission?.status === 'reopened' && (
-              <p className="rounded-xl border border-amber-300 bg-amber-100 p-4 text-sm text-amber-900">{bi(TEXT.reopened)}</p>
+              <p className="rounded-xl border border-amber-300 bg-amber-100 p-4 text-sm text-amber-900">
+                {bi(TEXT.reopened)}
+                {submission.reopen_reason && (
+                  <span data-testid="esi-reason" className="mt-2 block break-words"><strong>{bi(TEXT.reason)}:</strong> {submission.reopen_reason}</span>
+                )}
+              </p>
             )}
+            <p className="text-sm font-medium text-stone-700">{bi(TEXT.labour_hint)}</p>
             <p className="text-xs text-stone-500">{bi(TEXT.write_hint)}</p>
             {docs.isError && (
               <p role="alert" className="rounded-xl border border-red-200 bg-white p-4 text-sm text-red-700">
@@ -410,6 +408,7 @@ export function EsiFormPage() {
 
             <section className="space-y-4 rounded-xl border border-amber-100 bg-white p-4">
               <h2 className="text-sm font-semibold text-amber-900">{bi(TEXT.family)}</h2>
+              <p data-testid="esi-family-hint" className="rounded-md bg-amber-50 p-3 text-sm text-stone-700">{bi(TEXT.family_hint)}</p>
               {errors.family && <p role="alert" className="text-xs text-red-600">{bi(errors.family)}</p>}
               {form.family.length === 0 && <p className="text-sm text-stone-400">{bi(TEXT.no_members)}</p>}
               {form.family.map((m, i) => (

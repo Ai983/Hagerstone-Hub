@@ -1,4 +1,6 @@
-// ESI Excel export: one workbook, ONE worksheet, one row per employee.
+// ESI Excel export: one workbook, ONE worksheet, one row per labourer. The
+// supervisor's name is repeated on every row; nothing else of theirs but their
+// employee code is included.
 // Family members are repeating column groups on that row, as many as the
 // largest family in the export needs.
 import type { CellValue, Column } from 'exceljs'
@@ -22,10 +24,10 @@ const col = (header: string, value: Col['value'], kind: Kind = 'text', width = 1
 const fullName = (p?: { first_name: string; middle_name: string | null; last_name: string | null }) =>
   p && [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(' ')
 
-const EMPLOYEE_COLUMNS: Col[] = [
-  col('Employee Code', (r) => r.employee_code, 'code', 16),
-  col('Full Name', fullName, 'text', 32),
-  col('Employee Name (Hub)', (r) => r.employee_name, 'text', 24),
+const LABOUR_COLUMNS: Col[] = [
+  col('Supervisor Name', (r) => r.supervisor_name, 'text', 26),
+  col('Labour Full Name', fullName, 'text', 32),
+  col('Supervisor Employee Code', (r) => r.supervisor_code, 'code', 16),
   col('Date of Joining', (r) => r.date_of_joining, 'date', 16),
   col('Date of Birth', (r) => r.date_of_birth, 'date', 14),
   col('Mobile Number', (r) => r.mobile, 'code', 16),
@@ -77,7 +79,7 @@ export async function buildEsiWorkbook(records: EsiRecord[], origin: string): Pr
   const { default: ExcelJS } = await import('exceljs')
   const maxFamily = records.reduce((n, r) => Math.max(n, r.family.length), 0)
   const columns = [
-    ...EMPLOYEE_COLUMNS,
+    ...LABOUR_COLUMNS,
     ...Array.from({ length: maxFamily }, (_, i) => familyColumns(i)).flat(),
     ...documentColumns(origin),
   ]

@@ -1,30 +1,53 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Download, Eye, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Download, Eye, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Badge } from '../../components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { EsiDetails } from '../../components/esi/EsiDetails'
 import { EsiDocumentView } from '../../components/esi/EsiDocumentView'
 import { useAuth } from '../../hooks/useAuth'
 import {
-  ESI_PRIVATE_QUERY, EsiError, fetchEsiDetail, fetchEsiExport, fetchEsiReports, reopenEsiForm, useEsiAccess,
-  type EsiReportRow,
+  ESI_PRIVATE_QUERY, EsiError, fetchEsiDetail, fetchEsiExport, fetchEsiReports, istDay, reopenEsiForm, setEsiFormKind,
+  useEsiAccess, type EsiReportRow,
 } from '../../lib/esi'
 import { downloadEsiWorkbook } from '../../lib/esiExcel'
-import { DOCUMENTS, formatDate, todayIst } from '../../lib/esiForm'
-
-const day = (iso: string) => formatDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(iso)))
+import { DOCUMENTS, todayIst } from '../../lib/esiForm'
 
 function StatusBadge({ status }: { status: EsiReportRow['status'] }) {
   return status === 'submitted'
     ? <Badge className="bg-green-100 text-green-800 hover:bg-green-100 border-transparent">Submitted</Badge>
     : <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-transparent">Reopened for correction</Badge>
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+interface Group {
+  id: string
+  name: string
+  code: string | null
+  active: boolean
+  total: number
+  rows: EsiReportRow[]
+}
+
+/** Supervisors in the order the server sent them, each with their labourers. */
+function groupBySupervisor(rows: EsiReportRow[], shown: Set<EsiReportRow>): Group[] {
+  const groups = new Map<string, Group>()
+  for (const r of rows) {
+    let g = groups.get(r.supervisor_id)
+    if (!g) {
+      g = { id: r.supervisor_id, name: r.supervisor_name, code: r.supervisor_code, active: r.supervisor_active, total: 0, rows: [] }
+      groups.set(r.supervisor_id, g)
+    }
+    g.total++
+    if (shown.has(r)) g.rows.push(r)
+  }
+  return [...groups.values()]
 }
 
 export function EsiReportsPage() {
@@ -36,12 +59,14 @@ export function EsiReportsPage() {
   // Admins and "ESI Access" may export and reopen. The server checks every call.
   const canManage = !!(access.data?.is_admin || access.data?.can_view)
   const [search, setSearch] = useState('')
+  const [supervisor, setSupervisor] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [status, setStatus] = useState('all')
+  const [opened, setOpened] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<EsiReportRow | null>(null)
   const [exporting, setExporting] = useState(false)
-  const [reopening, setReopening] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState<string | null>(null) // null: reason box closed
 
   const rangeOk = !from || !to || from <= to
@@ -54,20 +79,34 @@ export function EsiReportsPage() {
   })
   // On any error (including access just revoked) show nothing that was loaded before.
   const rows = reports.isError ? [] : reports.data ?? []
+  const labour = rows.filter((r) => r.kind === 'labour')
+  const earlier = rows.filter((r) => r.kind !== 'labour')
 
   const detail = useQuery({
-    queryKey: ['esi-detail', employee?.id, viewing?.employee_id],
-    queryFn: () => fetchEsiDetail(viewing!.employee_id),
+    queryKey: ['esi-detail', employee?.id, viewing?.submission_id],
+    queryFn: () => fetchEsiDetail(viewing!.submission_id),
     enabled: !!viewing,
     ...ESI_PRIVATE_QUERY,
     refetchOnWindowFocus: 'always',
   })
 
   const q = search.trim().toLowerCase()
-  const filtered = rows.filter((r) =>
+  const matches = (r: EsiReportRow) =>
+    (supervisor === 'all' || r.supervisor_id === supervisor) &&
     (status === 'all' || r.status === status) &&
-    (!q || r.employee_name.toLowerCase().includes(q) || (r.employee_code ?? '').toLowerCase().includes(q)))
+    (!q || r.labour_name.toLowerCase().includes(q))
+  const filtered = labour.filter(matches)
+  const groups = groupBySupervisor(labour, new Set(filtered)).filter((g) => g.rows.length)
+  const supervisors = groupBySupervisor(rows, new Set())
   const exportable = filtered.filter((r) => r.status === 'submitted')
+  const waiting = filtered.length - exportable.length
+  // A search or status choice is about labourers, so show them without another click.
+  const isOpen = (id: string) => opened.has(id) || !!q || status !== 'all'
+  const toggle = (id: string) => setOpened((s) => {
+    const next = new Set(s)
+    if (!next.delete(id)) next.add(id)
+    return next
+  })
 
   // A refusal means access has changed: ask again, and drop what is on screen.
   const recheckIfRefused = (e: unknown) => {
@@ -78,9 +117,9 @@ export function EsiReportsPage() {
   }
   const close = () => { setViewing(null); setReason(null) }
   // The server refuses both; this only avoids offering a button that cannot work.
-  const noReopen = !viewing ? null
-    : viewing.employee_id === employee?.id ? 'You cannot reopen your own form. Ask an admin or another person with ESI Access.'
-    : !viewing.employee_active ? 'This person has been removed, so their form cannot be reopened.'
+  const noReopen = (r: EsiReportRow) =>
+    r.supervisor_id === employee?.id ? 'You cannot reopen a form you submitted. Ask an admin or another person with ESI Access.'
+    : !r.supervisor_active ? 'This supervisor has been removed, so the form cannot be reopened.'
     : null
 
   const exportRows = async (ids: string[], filename: string) => {
@@ -89,7 +128,11 @@ export function EsiReportsPage() {
       const records = await fetchEsiExport(ids)
       if (!records.length) throw new Error('There is nothing to export.')
       await downloadEsiWorkbook(records, filename)
-      toast.success(`Exported ${records.length} employee${records.length === 1 ? '' : 's'}`)
+      // Never let a row go missing quietly.
+      if (records.length < ids.length) {
+        toast.warning(`Exported ${records.length} of ${plural(ids.length, 'labourer')}. The others were reopened for correction a moment ago.`)
+        queryClient.invalidateQueries({ queryKey: ['esi-reports'] })
+      } else toast.success(`Exported ${plural(records.length, 'labourer')}`)
     } catch (e) {
       toast.error(`Export failed: ${(e as Error).message}`)
       recheckIfRefused(e)
@@ -97,23 +140,75 @@ export function EsiReportsPage() {
       setExporting(false)
     }
   }
+  const exportOne = (r: EsiReportRow) => exportRows([r.submission_id], `ESI_labour_${r.submission_id.slice(0, 8)}_${todayIst()}.xlsx`)
 
-  const reopen = async (row: EsiReportRow) => {
-    if (!reason?.trim()) return
-    setReopening(true)
+  /** Saves a change to the open form, then reads the list again. */
+  const change = async (save: () => Promise<void>) => {
+    setBusy(true)
     try {
-      const { form_enabled } = await reopenEsiForm(row.employee_id, reason)
-      if (form_enabled) toast.success(`${row.employee_name} can now correct the form`)
-      else toast.warning(`Reopened, but ESI Form is switched off for ${row.employee_name}. Ask an admin to switch it on in Employee Management.`)
+      await save()
       close()
     } catch (e) {
       toast.error((e as Error).message)
       recheckIfRefused(e)
     } finally {
-      setReopening(false)
+      setBusy(false)
       queryClient.invalidateQueries({ queryKey: ['esi-reports'] })
     }
   }
+  const reopen = (row: EsiReportRow) => {
+    if (!reason?.trim()) return
+    return change(async () => {
+      const { form_enabled } = await reopenEsiForm(row.submission_id, reason)
+      if (form_enabled) toast.success(`${row.supervisor_name} can now correct the form of ${row.labour_name}`)
+      else toast.warning(`Reopened, but ESI Form is switched off for ${row.supervisor_name}. Ask an admin to switch it on in Employee Management.`)
+    })
+  }
+  const setKind = (row: EsiReportRow, kind: 'labour' | 'self') => change(async () => {
+    await setEsiFormKind(row.submission_id, kind)
+    toast.success(kind === 'labour' ? 'Now counted as a labourer' : 'Kept as the submitter’s own form')
+  })
+
+  const labourRow = (r: EsiReportRow) => (
+    <li key={r.submission_id} data-testid="esi-report-labour" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-gray-100 px-4 py-3">
+      <div className="min-w-0 flex-1 basis-48">
+        <div className="break-words text-sm font-medium text-stone-800">{r.labour_name}</div>
+        <div className="text-xs text-stone-500">
+          Submitted {istDay(r.submitted_at)}
+          {r.kind !== 'labour' && ` by ${r.supervisor_name}`}
+        </div>
+        {r.duplicate_attempts > 0 && (
+          <div className="mt-0.5 text-xs text-red-700">
+            Another supervisor also tried to enter this Aadhaar number. Check who the labourer works under.
+          </div>
+        )}
+      </div>
+      {r.kind === 'self' && <Badge variant="outline">Submitter’s own form</Badge>}
+      {r.kind === 'unconfirmed' && <Badge variant="outline">Not confirmed</Badge>}
+      <StatusBadge status={r.status} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" className="h-8 text-xs whitespace-nowrap" onClick={() => setViewing(r)}>
+          <Eye size={12} className="mr-1" /> View Details
+        </Button>
+        {canManage && r.status === 'submitted' && !noReopen(r) && (
+          <Button variant="outline" size="sm" className="h-8 text-xs whitespace-nowrap" aria-label={`Reopen for correction: ${r.labour_name}`}
+            onClick={() => { setViewing(r); setReason('') }}>
+            <RotateCcw size={12} className="mr-1" /> Reopen
+          </Button>
+        )}
+        {canManage && r.status === 'submitted' && r.kind === 'labour' && (
+          <Button variant="outline" size="sm" className="h-8 text-xs whitespace-nowrap" disabled={exporting}
+            aria-label={`Export to Excel: ${r.labour_name}`} onClick={() => exportOne(r)}>
+            <Download size={12} className="mr-1" /> Excel
+          </Button>
+        )}
+      </div>
+    </li>
+  )
+
+  const message = (text: React.ReactNode, tone = 'text-stone-400') => (
+    <div className={`rounded-xl border border-gray-100 bg-white p-8 text-center text-sm ${tone}`}>{text}</div>
+  )
 
   return (
     <div className="min-h-screen bg-amber-50">
@@ -130,8 +225,23 @@ export function EsiReportsPage() {
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
         {!isAdmin && <p className="text-sm text-stone-500 mb-4">Submitted ESI forms. Details cannot be edited here.</p>}
         <div className="flex flex-wrap items-end gap-3 mb-4">
-          <Input placeholder="Search name or code" aria-label="Search name or code" value={search}
+          <Input placeholder="Search labour name" aria-label="Search labour name" value={search}
             onChange={(e) => setSearch(e.target.value)} className="bg-white w-full sm:w-56" />
+          <Select value={supervisor} onValueChange={setSupervisor}>
+            <SelectTrigger className="w-full bg-white sm:w-56" aria-label="Filter by supervisor"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All supervisors</SelectItem>
+              {supervisors.map((g) => <SelectItem key={g.id} value={g.id}>{[g.name, g.code].filter(Boolean).join(' · ')}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-full bg-white sm:w-52" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="submitted">Submitted</SelectItem>
+              <SelectItem value="reopened">Reopened for correction</SelectItem>
+            </SelectContent>
+          </Select>
           <label className="text-xs text-stone-500">
             Submitted from
             <Input type="date" value={from} max={to || todayIst()} onChange={(e) => setFrom(e.target.value)} className="bg-white w-40 mt-1" />
@@ -140,66 +250,66 @@ export function EsiReportsPage() {
             Submitted to
             <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="bg-white w-40 mt-1" />
           </label>
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-52 bg-white" aria-label="Filter by status"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="submitted">Submitted</SelectItem>
-              <SelectItem value="reopened">Reopened for correction</SelectItem>
-            </SelectContent>
-          </Select>
           <div className="flex-1" />
-          <span className="text-sm text-stone-500">{filtered.length} form{filtered.length === 1 ? '' : 's'}</span>
+          <span data-testid="esi-total" className="text-sm text-stone-500">
+            {plural(filtered.length, 'labourer')} · {plural(groups.length, 'supervisor')}
+          </span>
           {canManage && (
             <Button size="sm" className="bg-amber-800 hover:bg-amber-700" disabled={exporting || !exportable.length}
-              onClick={() => exportRows(exportable.map((r) => r.employee_id), `ESI_details_${todayIst()}.xlsx`)}>
+              onClick={() => exportRows(exportable.map((r) => r.submission_id), `ESI_labour_details_${todayIst()}.xlsx`)}>
               <Download size={14} className="mr-1.5" /> {exporting ? 'Exporting...' : `Export to Excel (${exportable.length})`}
             </Button>
           )}
         </div>
+        {canManage && waiting > 0 && (
+          <p data-testid="esi-left-out" className="mb-4 text-xs text-amber-800">
+            {plural(waiting, 'form')} reopened for correction {waiting === 1 ? 'is' : 'are'} left out of the Excel file until submitted again.
+          </p>
+        )}
 
-        <div className="bg-white rounded-xl border border-gray-100 overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-gray-50">
-                <TableHead className="text-xs font-medium">Employee</TableHead>
-                <TableHead className="text-xs font-medium">Employee Code</TableHead>
-                <TableHead className="text-xs font-medium">Submission Date</TableHead>
-                <TableHead className="text-xs font-medium">Status</TableHead>
-                <TableHead className="text-xs font-medium text-right">Details</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {!rangeOk ? (
-                <TableRow><TableCell colSpan={5} className="text-center py-8 text-stone-400 text-sm">Choose a valid date range</TableCell></TableRow>
-              ) : reports.isLoading ? (
-                <TableRow><TableCell colSpan={5} className="text-center py-8 text-stone-400 text-sm">Loading ESI forms...</TableCell></TableRow>
-              ) : reports.isError ? (
-                <TableRow><TableCell colSpan={5} className="text-center py-8 text-sm text-red-600">
-                  Could not load ESI forms: {(reports.error as Error).message}{' '}
-                  <button className="underline" onClick={() => reports.refetch()}>Retry</button>
-                </TableCell></TableRow>
-              ) : filtered.length === 0 ? (
-                <TableRow><TableCell colSpan={5} className="text-center py-8 text-stone-400 text-sm">No ESI forms for this selection</TableCell></TableRow>
-              ) : filtered.map((r) => (
-                <TableRow key={r.employee_id}>
-                  <TableCell className="font-medium text-sm text-stone-800">
-                    {r.employee_name}
-                    {!r.employee_active && <span className="ml-2 text-xs font-normal text-stone-400">(removed)</span>}
-                  </TableCell>
-                  <TableCell className="text-sm">{r.employee_code ?? '—'}</TableCell>
-                  <TableCell className="text-sm whitespace-nowrap">{day(r.submitted_at)}</TableCell>
-                  <TableCell><StatusBadge status={r.status} /></TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="outline" size="sm" className="h-7 text-xs whitespace-nowrap" onClick={() => setViewing(r)}>
-                      <Eye size={12} className="mr-1" /> View Details
-                    </Button>
-                  </TableCell>
-                </TableRow>
+        {!rangeOk ? message('Choose a valid date range')
+          : reports.isLoading ? message('Loading ESI forms...')
+          : reports.isError ? message(
+            <span role="alert">Could not load ESI forms: {(reports.error as Error).message}{' '}
+              <button className="underline" onClick={() => reports.refetch()}>Retry</button></span>, 'text-red-600')
+          : groups.length === 0 ? message('No labour forms for this selection')
+          : (
+            <div className="overflow-hidden rounded-xl border border-gray-100 bg-white">
+              <div className="flex justify-between bg-gray-50 px-4 py-3 text-xs font-medium text-stone-500">
+                <span>Supervisor</span><span>Total Labourers</span>
+              </div>
+              {groups.map((g) => (
+                <section key={g.id} data-testid="esi-supervisor" className="border-t border-gray-100">
+                  <button type="button" aria-expanded={isOpen(g.id)} onClick={() => toggle(g.id)}
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-amber-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-600">
+                    {isOpen(g.id) ? <ChevronDown size={16} className="shrink-0 text-stone-400" /> : <ChevronRight size={16} className="shrink-0 text-stone-400" />}
+                    <span className="min-w-0 flex-1 break-words text-sm font-medium text-stone-800">
+                      {g.name}
+                      {g.code && <span className="ml-2 text-xs font-normal text-stone-500">{g.code}</span>}
+                      {!g.active && <span className="ml-2 text-xs font-normal text-stone-400">(removed)</span>}
+                    </span>
+                    <span data-testid="esi-count" className="text-sm font-semibold text-stone-800">
+                      {g.rows.length}{g.rows.length !== g.total && <span className="font-normal text-stone-500"> of {g.total}</span>}
+                    </span>
+                  </button>
+                  {isOpen(g.id) && <ul className="bg-stone-50/50">{g.rows.map(labourRow)}</ul>}
+                </section>
               ))}
-            </TableBody>
-          </Table>
-        </div>
+            </div>
+          )}
+
+        {earlier.some(matches) && (
+          <section data-testid="esi-earlier" className="mt-6 overflow-hidden rounded-xl border border-amber-200 bg-white">
+            <div className="px-4 py-3">
+              <h2 className="text-sm font-semibold text-amber-900">Forms sent before labour forms were introduced</h2>
+              <p className="mt-1 text-xs text-stone-600">
+                It is not known whether these describe a labourer or the person who sent them. They are not counted above and not
+                exported until an ESI administrator opens the form and confirms it.
+              </p>
+            </div>
+            <ul>{earlier.filter(matches).map(labourRow)}</ul>
+          </section>
+        )}
       </main>
 
       <Dialog open={!!viewing} onOpenChange={(o) => { if (!o) close() }}>
@@ -207,8 +317,10 @@ export function EsiReportsPage() {
           {viewing && (
             <>
               <DialogHeader>
-                <DialogTitle>{viewing.employee_name}{viewing.employee_code ? ` · ${viewing.employee_code}` : ''}</DialogTitle>
-                <DialogDescription>Submitted {day(viewing.submitted_at)}</DialogDescription>
+                <DialogTitle className="break-words pr-6">{viewing.labour_name}</DialogTitle>
+                <DialogDescription>
+                  Supervisor: {[viewing.supervisor_name, viewing.supervisor_code].filter(Boolean).join(' · ')} · Submitted {istDay(viewing.submitted_at)}
+                </DialogDescription>
               </DialogHeader>
               {detail.isError ? (
                 <p role="alert" className="text-sm text-red-600">Could not load the details: {(detail.error as Error).message}</p>
@@ -219,27 +331,47 @@ export function EsiReportsPage() {
                   {detail.data.status === 'reopened' && detail.data.reopen_reason && (
                     <p data-testid="esi-reopen-note" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 break-words">
                       Reopened by {detail.data.reopened_by_name ?? 'unknown'}
-                      {detail.data.reopened_at ? ` on ${day(detail.data.reopened_at)}` : ''}: {detail.data.reopen_reason}
+                      {detail.data.reopened_at ? ` on ${istDay(detail.data.reopened_at)}` : ''}: {detail.data.reopen_reason}
                     </p>
+                  )}
+                  {isAdmin && detail.data.before_labour && viewing.supervisor_id !== employee?.id && (
+                    <div data-testid="esi-confirm-kind" className="space-y-2 rounded-md border border-amber-200 p-3">
+                      <p className="text-sm text-stone-700">
+                        This form was sent before labour forms were introduced. Whose details are these?
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {detail.data.kind !== 'labour' && (
+                          <Button size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={busy} onClick={() => setKind(viewing, 'labour')}>
+                            A labourer under {viewing.supervisor_name}
+                          </Button>
+                        )}
+                        {detail.data.kind !== 'self' && (
+                          <Button size="sm" variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={busy} onClick={() => setKind(viewing, 'self')}>
+                            {viewing.supervisor_name}’s own details
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   )}
                   {canManage && (
                     <div className="flex flex-wrap gap-2">
                       {detail.data.status === 'submitted' ? (
                         <>
-                          <Button size="sm" variant="outline" disabled={exporting}
-                            onClick={() => exportRows([viewing.employee_id], `ESI_${viewing.employee_code || 'employee'}_${todayIst()}.xlsx`)}>
-                            <Download size={14} className="mr-1.5" /> Export to Excel
-                          </Button>
-                          {noReopen ? (
-                            <p data-testid="esi-no-reopen" className="basis-full text-xs text-stone-500">{noReopen}</p>
+                          {detail.data.kind === 'labour' && (
+                            <Button size="sm" variant="outline" disabled={exporting} onClick={() => exportOne(viewing)}>
+                              <Download size={14} className="mr-1.5" /> Export to Excel
+                            </Button>
+                          )}
+                          {noReopen(viewing) ? (
+                            <p data-testid="esi-no-reopen" className="basis-full text-xs text-stone-500">{noReopen(viewing)}</p>
                           ) : (
-                            <Button size="sm" variant="outline" disabled={reopening || reason !== null} onClick={() => setReason('')}>
+                            <Button size="sm" variant="outline" disabled={busy || reason !== null} onClick={() => setReason('')}>
                               <RotateCcw size={14} className="mr-1.5" /> Reopen for correction
                             </Button>
                           )}
                         </>
                       ) : (
-                        <p className="text-sm text-amber-800">Waiting for the employee to submit the correction. Shown below is what was last submitted.</p>
+                        <p className="text-sm text-amber-800">Waiting for the supervisor to submit the correction. Shown below is what was last submitted.</p>
                       )}
                     </div>
                   )}
@@ -253,18 +385,18 @@ export function EsiReportsPage() {
                         onChange={(e) => setReason(e.target.value)}
                         className="w-full rounded-md border border-input bg-white px-3 py-2 text-sm" />
                       <p className="text-xs text-stone-500">
-                        {viewing.employee_name} can then change and submit the form again. It is left out of Excel exports until they do.
-                        Do not write Aadhaar, PAN or account numbers here.
+                        {viewing.supervisor_name} will see this reason and can then change and submit this one form again. Their other
+                        forms stay locked. It is left out of Excel exports until then. Do not write Aadhaar, PAN or account numbers here.
                       </p>
                       <div className="flex gap-2">
-                        <Button type="submit" size="sm" className="bg-amber-800 hover:bg-amber-700" disabled={reopening || !reason.trim()}>
-                          {reopening ? 'Reopening...' : 'Reopen form'}
+                        <Button type="submit" size="sm" className="bg-amber-800 hover:bg-amber-700" disabled={busy || !reason.trim()}>
+                          {busy ? 'Reopening...' : 'Reopen form'}
                         </Button>
                         <Button type="button" size="sm" variant="ghost" onClick={() => setReason(null)}>Cancel</Button>
                       </div>
                     </form>
                   )}
-                  {/* Photos are fetched only here, for the one person opened. */}
+                  {/* Photos are fetched only here, for the one form opened. */}
                   <EsiDetails data={detail.data}
                     renderDocument={(t) => <EsiDocumentView id={detail.data!.documents?.[t]} name={DOCUMENTS[t].name} />} />
                 </>

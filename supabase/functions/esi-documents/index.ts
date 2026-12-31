@@ -1,9 +1,10 @@
 // ESI supporting documents: the only way file bytes go into or come out of the
-// private `esi-documents` bucket. Needs supabase/sql/20261229140000_esi_documents.sql.
+// private `esi-documents` bucket. Needs supabase/sql/20261231120000_esi_labour.sql.
 //
-//   POST multipart { doc_type, file }          upload (own form, while editable)
+//   POST multipart { form_id, doc_type, file } upload (own form, while editable)
 //   POST { action: 'view', document_id }       the file, after a permission check
-//   POST { action: 'remove', doc_type }        take back a file not yet submitted
+//   POST { action: 'remove', form_id, doc_type } take back a file not yet submitted
+//                                              (without doc_type: all of the form's)
 //   POST { action: 'cleanup' }                 admin: delete never-submitted files
 //
 // Who may do what is decided by the database functions. Nothing about a file or
@@ -23,6 +24,7 @@ const TOO_BIG = 'The photo is larger than 5 MB / फोटो 5 MB से बड
 const NOT_IMAGE = 'This is not a valid JPG or PNG photo / यह सही JPG या PNG फोटो नहीं है'
 const FAILED = 'The upload failed. Please try again / अपलोड नहीं हो सका। फिर कोशिश करें'
 const GONE = 'This document is not available to you.'
+const isUuid = (v: unknown) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(v ?? ''))
 
 // The database's own message is passed on only for its deliberate refusals.
 const refusal = (e: { code?: string; message?: string; details?: string | null }) =>
@@ -76,14 +78,16 @@ Deno.serve(async (req) => {
     if (type.startsWith('multipart/form-data')) {
       const form = await new Response(body, { headers: { 'Content-Type': type } }).formData()
       const docType = String(form.get('doc_type') ?? '')
+      const formId = form.get('form_id')
       const file = form.get('file')
+      if (!isUuid(formId)) return json(400, { error: FAILED })
       if (!(file instanceof File)) return json(400, { error: NOT_IMAGE })
       if (file.size > MAX_BYTES) return json(413, { error: TOO_BIG })
       const image = cleanImage(new Uint8Array(await file.arrayBuffer()))
       if (!image) return json(415, { error: NOT_IMAGE })
 
       const { data: slot, error: reserveError } = await admin.rpc('esi_document_reserve', {
-        p_auth_user: user.id, p_doc_type: docType, p_mime: image.mime, p_size: image.bytes.length,
+        p_auth_user: user.id, p_form_id: formId, p_doc_type: docType, p_mime: image.mime, p_size: image.bytes.length,
       })
       if (reserveError) return refusal(reserveError)
       const { error: storeError } = await admin.storage.from(BUCKET)
@@ -105,7 +109,7 @@ Deno.serve(async (req) => {
     const input = JSON.parse(new TextDecoder().decode(body) || '{}')
 
     if (input.action === 'view') {
-      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(input.document_id ?? ''))) return json(403, { error: GONE })
+      if (!isUuid(input.document_id)) return json(403, { error: GONE })
       // Checked (and recorded) on every request.
       const { data: doc, error } = await asCaller.rpc('esi_document_open', { p_document_id: input.document_id })
       if (error) return refusal(error)
@@ -124,7 +128,10 @@ Deno.serve(async (req) => {
     }
 
     if (input.action === 'remove') {
-      const { data, error } = await asCaller.rpc('esi_document_remove', { p_doc_type: String(input.doc_type ?? '') })
+      if (!isUuid(input.form_id)) return json(403, { error: GONE })
+      const { data, error } = await asCaller.rpc('esi_document_remove', {
+        p_form_id: input.form_id, p_doc_type: input.doc_type == null ? null : String(input.doc_type),
+      })
       if (error) return refusal(error)
       await discard(data.discard)
       return json(200, { removed: true })

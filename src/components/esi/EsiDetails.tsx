@@ -1,5 +1,5 @@
 // Read-only view of one ESI record, in the three sections of the form. Used for
-// the employee's review step, their submitted copy, and the report detail.
+// the supervisor's review step, their submitted copy, and the report detail.
 import { DOCUMENTS, GENDERS, MARITAL_STATUSES, RELATIONSHIPS, TEXT, bi, formatDate, type Bi, type DocType, type EsiFormData } from '../../lib/esiForm'
 import type { EsiRecord } from '../../lib/esi'
 

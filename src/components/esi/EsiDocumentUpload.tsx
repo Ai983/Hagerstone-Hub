@@ -8,7 +8,8 @@ import { useObjectUrl } from './useObjectUrl'
 import { prepareImage, removeEsiDocument, uploadEsiDocument, type MyDocuments } from '../../lib/esiDocuments'
 import { DOCUMENTS, TEXT, bi, type Bi, type DocType } from '../../lib/esiForm'
 
-export function EsiDocumentUpload({ type, current, error, onChanged, onBusy, onFailed }: {
+export function EsiDocumentUpload({ formId, type, current, error, onChanged, onBusy, onFailed }: {
+  formId: string
   type: DocType
   current: MyDocuments[DocType]
   error?: Bi
@@ -45,7 +46,7 @@ export function EsiDocumentUpload({ type, current, error, onChanged, onBusy, onF
     setProblem(null)
     const before = current?.id
     try {
-      await uploadEsiDocument(type, blob, setPercent)
+      await uploadEsiDocument(formId, type, blob, setPercent)
       await onChanged()
       setFailed(false)
     } catch (e) {
@@ -81,7 +82,7 @@ export function EsiDocumentUpload({ type, current, error, onChanged, onBusy, onF
     setProblem(null)
     try {
       // After a failure this only drops the failed choice; a saved photo stays.
-      if (!failed && current?.staged) await removeEsiDocument(type)
+      if (!failed && current?.staged) await removeEsiDocument(formId, type)
       setPhoto(null)
       setFailed(false)
       await onChanged()

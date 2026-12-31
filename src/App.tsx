@@ -32,6 +32,7 @@ import { DprRoute } from './components/DprRoute'
 import { DprReportsPage } from './pages/dpr/DprReportsPage'
 import { EsiRoute } from './components/EsiRoute'
 import { EsiFormPage } from './pages/esi/EsiFormPage'
+import { EsiLabourPage } from './pages/esi/EsiLabourPage'
 import { EsiReportsPage } from './pages/esi/EsiReportsPage'
 import { EsiDocumentPage } from './pages/esi/EsiDocumentPage'
 import { ChatRuntime } from './chat/ChatRuntime'
@@ -123,10 +124,15 @@ export default function App() {
 
           <Route path="/esi" element={
             <EsiRoute mode="form">
-              <EsiFormPage />
+              <EsiLabourPage />
             </EsiRoute>
           } />
           {/* Excel links. Signed-in only; the server decides who sees the file. */}
+          <Route path="/esi/form/:formId" element={
+            <EsiRoute mode="form">
+              <EsiFormPage />
+            </EsiRoute>
+          } />
           <Route path="/esi/documents/:id" element={<EsiDocumentPage />} />
           <Route path="/esi/reports" element={
             <EsiRoute mode="reports">

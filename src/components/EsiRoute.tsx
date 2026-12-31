@@ -3,7 +3,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useEsiAccess } from '../lib/esi'
 
 /**
- * `form`    — the signed-in person's own ESI form: "ESI Form" permission.
+ * `form`    — the signed-in supervisor's labourers and their forms: "ESI Form" permission.
  * `reports` — ESI Reports: ESI admins, or "ESI Access" permission.
  * This only decides what the browser shows. The public.esi_* functions make
  * the same checks again on the server for every request.
