@@ -6,9 +6,9 @@ import { Button } from '../ui/button'
 import { EsiDocumentView, EsiPhoto } from './EsiDocumentView'
 import { useObjectUrl } from './useObjectUrl'
 import { prepareImage, removeEsiDocument, uploadEsiDocument, type MyDocuments } from '../../lib/esiDocuments'
-import { DOCUMENTS, TEXT, bi, type Bi, type DocType } from '../../lib/esiForm'
+import { DOCUMENTS, TEXT, bi, isOptionalDocument, type Bi, type DocType } from '../../lib/esiForm'
 
-export function EsiDocumentUpload({ formId, type, current, error, onChanged, onBusy, onFailed }: {
+export function EsiDocumentUpload({ formId, type, current, error, onChanged, onBusy, onFailed, onRemoved, canRestore }: {
   formId: string
   type: DocType
   current: MyDocuments[DocType]
@@ -18,8 +18,13 @@ export function EsiDocumentUpload({ formId, type, current, error, onChanged, onB
   onBusy: (type: DocType, busy: boolean) => void
   /** The latest photo chosen did not reach the server: the form must not go on. */
   onFailed: (type: DocType, failed: boolean) => void
+  /** Optional documents: the form is to have none (true), or its submitted one again (false). */
+  onRemoved?: (removed: boolean) => void
+  /** A submitted photo was removed in this visit and can still be kept. */
+  canRestore?: boolean
 }) {
   const { name, hint } = DOCUMENTS[type]
+  const optional = isOptionalDocument(type)
   const [photo, setPhoto] = useState<Blob | null>(null) // chosen in this visit
   const [state, setState] = useState<'idle' | 'preparing' | 'uploading' | 'removing'>('idle')
   const [percent, setPercent] = useState(0)
@@ -83,6 +88,7 @@ export function EsiDocumentUpload({ formId, type, current, error, onChanged, onB
     try {
       // After a failure this only drops the failed choice; a saved photo stays.
       if (!failed && current?.staged) await removeEsiDocument(formId, type)
+      if (!failed && optional) onRemoved?.(true)
       setPhoto(null)
       setFailed(false)
       await onChanged()
@@ -105,7 +111,9 @@ export function EsiDocumentUpload({ formId, type, current, error, onChanged, onB
     <div data-field={`document.${type}`} data-testid={`esi-doc-${type}`} className="rounded-lg border border-dashed border-amber-300 p-3">
       <p className="text-sm font-medium text-stone-700">
         {bi(name)}
-        <span className="ml-1 text-xs font-normal text-red-600">* {bi(TEXT.required)}</span>
+        {optional
+          ? <span className="ml-1 text-xs font-normal text-stone-400">({bi(TEXT.optional)})</span>
+          : <span className="ml-1 text-xs font-normal text-red-600">* {bi(TEXT.required)}</span>}
       </p>
       <p className="mt-0.5 text-xs text-stone-500">{bi(hint)}</p>
 
@@ -143,7 +151,12 @@ export function EsiDocumentUpload({ formId, type, current, error, onChanged, onB
         <Button type="button" size="sm" variant="outline" className="h-auto min-h-10 whitespace-normal" disabled={busy} onClick={() => gallery.current?.click()}>
           <ImageUp size={14} className="mr-1.5" /> {bi(current || photo ? TEXT.replace_photo : TEXT.choose_photo)}
         </Button>
-        {(current?.staged || failed) && (
+        {canRestore && !current && !failed && (
+          <Button type="button" size="sm" variant="ghost" className="h-auto min-h-10 whitespace-normal" disabled={busy} onClick={() => onRemoved?.(false)}>
+            {bi(TEXT.keep_photo)}
+          </Button>
+        )}
+        {(current?.staged || failed || (optional && current)) && (
           <Button type="button" size="sm" variant="ghost" className="h-auto min-h-10 text-red-600 hover:text-red-700" disabled={busy} onClick={remove}>
             <Trash2 size={14} className="mr-1.5" /> {bi(failed && current ? TEXT.keep_photo : TEXT.remove)}
           </Button>

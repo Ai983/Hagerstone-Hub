@@ -7,7 +7,7 @@ import { Input } from '../../components/ui/input'
 import { EsiDetails } from '../../components/esi/EsiDetails'
 import { EsiDocumentUpload } from '../../components/esi/EsiDocumentUpload'
 import { EsiDocumentView } from '../../components/esi/EsiDocumentView'
-import { fetchMyEsiDocuments } from '../../lib/esiDocuments'
+import { fetchMyEsiDocuments, type MyDocuments } from '../../lib/esiDocuments'
 import { useAuth } from '../../hooks/useAuth'
 import { ESI_PRIVATE_QUERY, EsiError, fetchMyEsiForm, istDay, submitEsiForm, type EsiRecord } from '../../lib/esi'
 import {
@@ -20,7 +20,7 @@ const toForm = (r: EsiRecord): EsiFormData => ({
   first_name: r.first_name, middle_name: r.middle_name ?? '', last_name: r.last_name ?? '',
   no_surname: r.no_surname, date_of_joining: r.date_of_joining, date_of_birth: r.date_of_birth, mobile: r.mobile,
   permanent_address: r.permanent_address, current_address: r.current_address, same_address: r.same_address,
-  gender: r.gender, marital_status: r.marital_status, aadhaar: r.aadhaar, pan: r.pan ?? '',
+  gender: r.gender, marital_status: r.marital_status, aadhaar: r.aadhaar, pan: r.pan ?? '', uan: r.uan ?? '',
   bank_account: r.bank_account ?? '', ifsc: r.ifsc ?? '',
   family: r.family.map((m) => ({ ...m, middle_name: m.middle_name ?? '', last_name: m.last_name ?? '' })),
 })
@@ -101,7 +101,12 @@ function LabourForm({ formId }: { formId: string }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
-  const docIds: DocIds = Object.fromEntries(DOC_TYPES.map((t) => [t, docs.data?.[t]?.id]))
+  // The optional screenshot of a reopened form, taken off in this visit. The server
+  // is told on submit; a new one uploaded since counts as usual.
+  const [uanRemoved, setUanRemoved] = useState(false)
+  const held = (all: MyDocuments | undefined, t: DocType) =>
+    (t === 'uan_screenshot' && uanRemoved && !all?.[t]?.staged ? undefined : all?.[t])
+  const docIds: DocIds = Object.fromEntries(DOC_TYPES.map((t) => [t, held(docs.data, t)?.id]))
   const [uploading, setUploading] = useState<Partial<Record<DocType, boolean>>>({})
   const docsBusy = Object.values(uploading).some(Boolean)
   const [failedDocs, setFailedDocs] = useState<Partial<Record<DocType, boolean>>>({})
@@ -190,12 +195,12 @@ function LabourForm({ formId }: { formId: string }) {
     try {
       // Another tab may have replaced a photo since it was reviewed.
       const now = (await docs.refetch()).data
-      if (now && DOC_TYPES.some((t) => now[t]?.id !== reviewed.current[t])) {
+      if (now && DOC_TYPES.some((t) => held(now, t)?.id !== reviewed.current[t])) {
         setProblem(bi(TEXT.docs_changed))
         setStep('edit')
         return
       }
-      await submitEsiForm(formId, requestId.current, normaliseForm(form))
+      await submitEsiForm(formId, requestId.current, normaliseForm(form), uanRemoved)
       saved()
     } catch (e) {
       const err = e instanceof EsiError ? e : new EsiError({ message: String(e) })
@@ -237,19 +242,20 @@ function LabourForm({ formId }: { formId: string }) {
   )
 
   const photo = (type: DocType) => (
-    <EsiDocumentUpload formId={formId} type={type} current={docs.data?.[type]} error={errors[`document.${type}`]}
+    <EsiDocumentUpload formId={formId} type={type} current={held(docs.data, type)} error={errors[`document.${type}`]}
       onBusy={(t, b) => setUploading((u) => (!!u[t] === b ? u : { ...u, [t]: b }))}
       onFailed={(t, f) => setFailedDocs((u) => (!!u[t] === f ? u : { ...u, [t]: f }))}
       onChanged={async () => {
         const { data } = await docs.refetch()
         setErrors((e) => { const next = { ...e }; delete next[`document.${type}`]; return next })
-        return data?.[type]?.id
-      }} />
+        return held(data, type)?.id
+      }}
+      onRemoved={setUanRemoved} canRestore={type === 'uan_screenshot' && uanRemoved && !!docs.data?.[type]} />
   )
 
   // Text inputs, not type="number": leading zeros and long values survive, and
   // Hindi digits are turned into standard ones as they are typed.
-  const digits = (key: 'mobile' | 'aadhaar' | 'bank_account') =>
+  const digits = (key: 'mobile' | 'aadhaar' | 'uan' | 'bank_account') =>
     input(key, { inputMode: 'numeric', onChange: (e) => set(key, toStandardDigits(e.target.value)) })
 
   const date = (id: string, value: string, onChange: (v: string) => void, invalid: boolean, max?: string) => (
@@ -397,6 +403,12 @@ function LabourForm({ formId }: { formId: string }) {
               {photo('aadhaar_back')}
               <Field id="pan" name={TEXT.pan} error={errors.pan}>{input('pan', { autoCapitalize: 'characters' })}</Field>
               {photo('pan_front')}
+            </section>
+
+            <section data-testid="esi-uan" className="space-y-4 rounded-xl border border-amber-100 bg-white p-4">
+              <h2 className="text-sm font-semibold text-amber-900">{bi(TEXT.uan_section)}</h2>
+              <Field id="uan" name={TEXT.uan} error={errors.uan}>{digits('uan')}</Field>
+              {photo('uan_screenshot')}
             </section>
 
             <section className="space-y-4 rounded-xl border border-amber-100 bg-white p-4">
