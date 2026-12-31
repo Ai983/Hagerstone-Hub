@@ -8,6 +8,7 @@ import { api } from '../lib/api'
 import { conversationTitle, personName, previewText } from '../lib/format'
 import { useGroupMembers } from '../lib/hooks'
 import { getAuthUid, linkTask, useChat } from '../lib/store'
+import { putTask, refreshTasks } from '../lib/tasks'
 import type { Conversation, Message } from '../types'
 
 const today = () => {
@@ -16,28 +17,32 @@ const today = () => {
 }
 
 /**
- * Turn a message into a Hub task. The task is made by the Hub's normal task
- * system (same table, same rules about who may give a task to whom, same
- * WhatsApp notice to the person); the message then shows a "Task created" mark.
+ * Give a Hub task: from a message (msg + conv), or a new one from "My tasks".
+ * The task is made by the Hub's normal task system (same table, same rules about
+ * who may give a task to whom, same WhatsApp notice to the person). A task made
+ * from a message leaves a task card on that message.
  */
-export function TaskDialog({ msg, conv, onClose }: { msg: Message; conv: Conversation; onClose: () => void }) {
+export function TaskDialog({ msg, conv, onClose }: { msg?: Message; conv?: Conversation; onClose: () => void }) {
   const people = useChat((s) => s.people)
   const me = useChat((s) => s.me) ?? ''
-  const members = useGroupMembers(conv.id, conv.type === 'group')
-  const [text, setText] = useState(() => (msg.body?.trim() || previewText(msg)).slice(0, 500))
+  const members = useGroupMembers(conv?.id ?? '', conv?.type === 'group')
+  const [text, setText] = useState(() => (msg ? (msg.body?.trim() || previewText(msg)).slice(0, 500) : ''))
   const [date, setDate] = useState(today)
+  const [time, setTime] = useState('')
   const [busy, setBusy] = useState(false)
 
   const options = useMemo(() => {
-    const ids = conv.type === 'group' ? (members ?? []).map((m) => m.employee_id) : [conv.other_id ?? '']
+    // from a message: the people of that chat. A new task: any colleague.
+    const ids = !conv ? Object.keys(people)
+      : conv.type === 'group' ? (members ?? []).map((m) => m.employee_id) : [conv.other_id ?? '']
     return ids
       .filter((id) => id && id !== me && people[id]?.active)
       .map((id) => ({ id, name: personName(people, id) }))
       .sort((a, b) => a.name.localeCompare(b.name))
-  }, [conv.type, conv.other_id, members, people, me])
+  }, [conv, members, people, me])
 
   // In a private chat the task is most likely for the other person; in a group, ask.
-  const [forId, setForId] = useState(() => (conv.type === 'dm' && conv.other_id && conv.other_id !== me ? conv.other_id : ''))
+  const [forId, setForId] = useState(() => (conv?.type === 'dm' && conv.other_id && conv.other_id !== me ? conv.other_id : ''))
   const ready = text.trim().length > 0 && !!forId && !!date && !busy
 
   const create = async () => {
@@ -48,17 +53,20 @@ export function TaskDialog({ msg, conv, onClose }: { msg: Message; conv: Convers
       const person = forId === me ? { uid, role: people[me]?.role ?? '' } : await api.taskPerson(forId)
       const taskId = await createTask({
         title: text.trim(),
-        description: t('From chat: {chat}', { chat: conversationTitle(conv, people, me) }),
+        description: conv ? t('From chat: {chat}', { chat: conversationTitle(conv, people, me) }) : '',
         type_code: '',
         task_date: date,
         role_group: person.role,
         assigned_to: person.uid,
         assigned_by: uid,
-        project_id: conv.project_id,
+        project_id: conv?.project_id ?? null,
         on_behalf_of: null,
-        due_time: null,
+        due_time: time || null,
       })
-      await linkTask(msg, taskId).catch(() => {}) // the task exists either way; the mark is a nicety
+      // the task exists either way; the card on the message and the notice in chat are extras
+      if (msg) await linkTask(msg, taskId).catch(() => {})
+      await api.taskTouch(taskId).then(putTask, () => {})
+      void refreshTasks()
       toast.success(forId === me ? t('Task added to your list') : t('Task given to {name}', { name: personName(people, forId) }))
       onClose()
     } catch (e) {
@@ -77,7 +85,7 @@ export function TaskDialog({ msg, conv, onClose }: { msg: Message; conv: Convers
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
       <DialogContent className="hs-sheet hs-green p-0 gap-0 max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
         <div className="bg-[#008069] text-white pl-4 pr-12 py-2 min-h-14 flex flex-col justify-center shrink-0">
-          <DialogTitle className="text-[17px] font-medium text-white">{t('Make a task')}</DialogTitle>
+          <DialogTitle className="text-[17px] font-medium text-white">{msg ? t('Make a task') : t('New task')}</DialogTitle>
           <DialogDescription className="text-xs text-white/80">{t('It goes into the Hub task list of the person you choose')}</DialogDescription>
         </div>
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -116,6 +124,17 @@ export function TaskDialog({ msg, conv, onClose }: { msg: Message; conv: Convers
               className="w-full rounded-lg border border-[#d1d7db] focus:border-[#00a884] outline-none px-3 h-10 text-[15px]"
             />
           </label>
+          <label className="block">
+            <span className="block text-sm font-medium text-[#008069] mb-1">{t('Due time (if any)')}</span>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              aria-label={t('Due time (if any)')}
+              className="w-full rounded-lg border border-[#d1d7db] focus:border-[#00a884] outline-none px-3 h-10 text-[15px]"
+            />
+          </label>
+          <p className="text-xs text-[#667781]">{t('The person finishes it with proof (a photo, a file or a note). You then approve it or send it back.')}</p>
         </div>
         <div className="flex justify-end gap-2 border-t border-[#e9edef] px-4 py-3 shrink-0">
           <button type="button" onClick={onClose} className="rounded-full px-5 h-10 text-sm font-medium text-[#008069] hover:bg-[#f0f2f5]">{t('Cancel')}</button>

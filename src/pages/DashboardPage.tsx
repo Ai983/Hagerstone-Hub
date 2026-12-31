@@ -3,7 +3,7 @@ import { useModules } from '../hooks/useModules'
 import { MODULE_REGISTRY } from '../config/modules'
 import { ModuleCard } from '../components/ModuleCard'
 import { Button } from '../components/ui/button'
-import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle, Users } from 'lucide-react'
+import { Settings, LogOut, LineChart, Sun, ClipboardList, BarChart2, FolderKanban, ClipboardCheck, Trophy, UserRound, Radar, Wallet, Wrench, MessageCircle, Smartphone, Users } from 'lucide-react'
 import { canViewFounderSpend } from '../config/founderSpend'
 import { canViewUserAccess } from '../config/userAccess'
 import { canViewSnags } from '../lib/snags'
@@ -11,12 +11,12 @@ import { isLeadership } from '../components/LeadershipRoute'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { MyScoreCard } from '../components/dashboard/MyScoreCard'
-import { EmployeeDelegationBoard } from '../components/dashboard/EmployeeDelegationBoard'
 import { getPlacement } from '../lib/gamification'
 import { useDelegationPulse } from '../lib/delegation-scores'
 import { FounderAvatar } from '../components/FounderAvatar'
 import { DELEGATION_ROLES } from '../config/roles'
 import { useAccess } from '../chat/access'
+import { SetupBanner } from '../chat/components/SetupBanner'
 import { totalUnread, useChat } from '../chat/lib/store'
 
 export function DashboardPage() {
@@ -40,14 +40,16 @@ export function DashboardPage() {
   // Single source for the header (desktop) + bottom bar (mobile) nav actions.
   const role = employee?.role ?? ''
   const isDelegationRole = DELEGATION_ROLES.includes(role)
-  // Delegation authorities get the org employee board first instead of
-  // gamification; their team standings live on the Gamification page. Same
-  // predicate as `isGlobal` in MyDayPage/DelegationSheet/VerifyQueuePage and
-  // is_del_super() in the DB — founders and admins are delegation authorities
-  // by role, so gating on the del_super flag alone hid the board from Dhruv.
+  // Delegation authorities (same predicate as `isGlobal` in MyDayPage/
+  // DelegationSheet/VerifyQueuePage and is_del_super() in the DB) do not get the
+  // gamification cards here; their team standings live on the Gamification page.
+  // The old "Team — Delegation" board that used to sit here was taken off the
+  // dashboard on 31 Dec 2026: task follow-up now lives in Chat ("My tasks").
   const isEmpBoard = !!employee?.del_super || role === 'founder' || isAdmin
   const navActions: { key: string; label: string; Icon: typeof Settings; show: boolean; onClick: () => void; badge?: number }[] = [
     { key: 'chat',      label: 'Chat',         Icon: MessageCircle,  show: chatAccess.chat, onClick: () => navigate('/chat'), badge: chatUnread },
+    // while chat is locked for this person: install the app and turn on notifications
+    { key: 'setup',     label: 'Phone Setup',  Icon: Smartphone,     show: chatAccess.setup, onClick: () => navigate('/chat') },
     { key: 'points',   label: 'My Points',    Icon: BarChart2,      show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-points') },
     { key: 'myday',     label: 'Mera Din',     Icon: Sun,            show: isDelegationRole || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/my-day') },
     { key: 'verify',    label: 'Verify',       Icon: ClipboardList,  show: !!employee?.is_head || role === 'founder' || isAdmin, onClick: () => navigate('/delegation/verify') },
@@ -77,6 +79,8 @@ export function DashboardPage() {
           backgroundSize: '28px 28px',
         }}
       />
+
+      <SetupBanner />
 
       {/* Header */}
       <motion.header
@@ -164,13 +168,6 @@ export function DashboardPage() {
             Niche apna module chunein 👇 (Locked = aapke role ke liye nahi 🔒)
           </p>
         </motion.div>
-
-        {/* Ritu / del_super: org employee board first (assign + nudge from here) */}
-        {isEmpBoard && (
-          <div className="mb-8">
-            <EmployeeDelegationBoard />
-          </div>
-        )}
 
         {/* Work Score — top slot (procurement / finance / management) */}
         {placement === 'top' && !isEmpBoard && (

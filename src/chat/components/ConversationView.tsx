@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, ChevronDown, Clock, MoreVertical, Phone, Pin, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock, MoreVertical, Phone, Pin, Sparkles, Upload } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import { conversationTitle, dayKey, dayLabel, firstName, lastSeenText, personName, previewText } from '../lib/format'
+import { AI_WAIT_MS, isAiChat, useAi } from '../lib/ai'
 import { startCall, useCall } from '../lib/call'
 import { useGroupMembers, useNow } from '../lib/hooks'
 import { refusal } from '../lib/media'
@@ -61,6 +62,8 @@ export function ConversationView({ id, onBack, onInfo }: {
 }) {
   const conv = useChat((s) => s.convs[id])
   const list = useChat((s) => s.lists[id]) ?? EMPTY_LIST
+  const ai = useAi()
+  const aiChat = isAiChat(conv)
   const people = useChat((s) => s.people)
   const me = useChat((s) => s.me) ?? ''
   const boot = useChat((s) => s.boot)
@@ -251,6 +254,10 @@ export function ConversationView({ id, onBack, onInfo }: {
   const maxFileMb = boot?.max_file_mb ?? 50
   const blockedTypes = boot?.blocked_file_types
   const pickFiles = useCallback((files: File[], asDocument: boolean) => {
+    if (aiChat) {
+      toast.message(t('Hagerstone AI reads typed questions and voice notes only.'))
+      return
+    }
     // Say no here, before the preview opens: too big, empty, or a program file.
     const ok: File[] = []
     for (const f of files) {
@@ -260,7 +267,7 @@ export function ConversationView({ id, onBack, onInfo }: {
     }
     if (ok.length > MAX_FILES_AT_ONCE) toast.message(t('Only the first {n} files were taken. Send the rest after these.', { n: MAX_FILES_AT_ONCE }))
     if (ok.length) setOutgoing((cur) => ({ n: (cur?.n ?? 0) + 1, files: ok.slice(0, MAX_FILES_AT_ONCE), asDocument }))
-  }, [maxFileMb, blockedTypes])
+  }, [maxFileMb, blockedTypes, aiChat])
 
   // The photo or video open on the whole screen. It is kept in the browser's history,
   // so the phone's back button closes the picture and not the chat.
@@ -313,6 +320,8 @@ export function ConversationView({ id, onBack, onInfo }: {
       : typers.length === 1 ? t('{name} is typing…', { name: firstName(personName(people, typers[0])) }) : t('{n} people are typing…', { n: typers.length })
   } else if (conv.type === 'dm') {
     subtitle = conv.other_id === me ? t('Message yourself') : lastSeenText(people[conv.other_id ?? '']?.last_seen_at ?? null)
+  } else if (aiChat) {
+    subtitle = t('Answers from a live check of the company data')
   } else if (conv.origin === 'bot') {
     subtitle = t('Alerts from the Hub')
   } else if (members) {
@@ -326,9 +335,14 @@ export function ConversationView({ id, onBack, onInfo }: {
   if (boot.mode !== 'on') blocked = t('Chat is read-only right now.')
   else if (conv.has_left) blocked = t('You can no longer send messages here because you are not a member of this group.')
   else if (!conv.is_member) blocked = t('You are viewing this chat as superadmin. You are not a member.')
-  else if (conv.origin === 'bot') blocked = t('Alerts from the Hub arrive here. You cannot reply in this chat.')
+  else if (aiChat && !ai.allowed) blocked = t('Hagerstone AI is switched off right now.')
+  else if (conv.origin === 'bot' && !aiChat) blocked = t('Alerts from the Hub arrive here. You cannot reply in this chat.')
   else if (conv.only_admins_post && !conv.can_manage) blocked = t('Only admins can send messages in this group.')
   const pinned = conv.pinned_message ?? null
+  // My question is the newest message: the AI is still working on it.
+  const lastMsg = list.items[list.items.length - 1]
+  const aiBusy = aiChat && !blocked && !!lastMsg && lastMsg.sender_id === me && lastMsg.local !== 'failed'
+    && (lastMsg.kind === 'text' || lastMsg.kind === 'audio') && now - new Date(lastMsg.created_at).getTime() < AI_WAIT_MS
   const ackMsg = ackId ? list.items.find((m) => m.id === ackId) ?? null : null
 
   return (
@@ -534,11 +548,18 @@ export function ConversationView({ id, onBack, onInfo }: {
         </button>
       )}
 
+      {aiBusy && (
+        <div data-testid="ai-busy" role="status" className="flex items-center gap-2 bg-[#f0f2f5] px-4 pt-2 text-[13px] text-[#54656f]">
+          <Sparkles size={15} className="shrink-0 text-[#5b4bd6] animate-pulse" />
+          {t('Hagerstone AI is checking the data…')}
+        </div>
+      )}
       {blocked ? (
         <div className="bg-[#f0f2f5] text-center text-[13px] text-[#54656f] px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">{blocked}</div>
       ) : (
         <Composer
           conv={conv}
+          plain={aiChat}
           memberIds={members?.map((m) => m.employee_id) ?? []}
           replyTo={replyTo}
           editing={editing}

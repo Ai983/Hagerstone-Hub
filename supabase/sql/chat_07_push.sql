@@ -74,7 +74,8 @@ INSERT INTO chat.settings (key, value) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- Browser side
+-- Browser side. chat._setup_me() (chat_18_setup.sql) instead of chat._me(): a person for whom
+-- chat is still locked may already set up notifications while `access` is "setup".
 -- ─────────────────────────────────────────────────────────────────────────────
 
 -- Only the real push services are accepted, so nobody can make our server call
@@ -90,7 +91,7 @@ CREATE OR REPLACE FUNCTION chat.register_push(
   p_endpoint text, p_p256dh text, p_auth text, p_user_agent text DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  v_me uuid := chat._me();
+  v_me uuid := chat._setup_me();
   v_id uuid;
 BEGIN
   IF NOT chat._push_endpoint_ok(p_endpoint) THEN
@@ -119,14 +120,14 @@ END $$;
 -- Called on sign-out and when the person switches notifications off.
 CREATE OR REPLACE FUNCTION chat.unregister_push(p_endpoint text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_me uuid := chat._me();
+DECLARE v_me uuid := chat._setup_me();
 BEGIN
   DELETE FROM chat.push_subscriptions WHERE endpoint = p_endpoint AND employee_id = v_me;
 END $$;
 
 CREATE OR REPLACE FUNCTION chat.push_devices()
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_me uuid := chat._me();
+DECLARE v_me uuid := chat._setup_me();
 BEGIN
   RETURN COALESCE((
     SELECT jsonb_agg(jsonb_build_object(
@@ -140,7 +141,7 @@ END $$;
 CREATE OR REPLACE FUNCTION chat.push_test()
 RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  v_me uuid := chat._me();
+  v_me uuid := chat._setup_me();
   v_devices int;
 BEGIN
   SELECT count(*) INTO v_devices FROM chat.push_subscriptions WHERE employee_id = v_me;
@@ -180,7 +181,8 @@ END $$;
 
 -- One outbox row for every person who should hear about this message:
 -- active members other than the sender who have at least one device, and whose
--- chat is not muted or archived (a mention or @all gets through a mute).
+-- chat is not muted or archived (a mention or @all gets through a mute). Never a person
+-- the lock keeps out: they may have set up their phone already, but cannot open the chat.
 CREATE OR REPLACE FUNCTION chat._queue_push(msg chat.messages)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE n int;
@@ -196,6 +198,7 @@ BEGIN
      AND m.left_at IS NULL
      AND m.employee_id IS DISTINCT FROM msg.sender_id
      AND EXISTS (SELECT 1 FROM chat.push_subscriptions s WHERE s.employee_id = m.employee_id)
+     AND chat._allowed(m.employee_id)
      AND ((NOT m.archived AND (m.muted_until IS NULL OR m.muted_until < now()))
           OR msg.mention_all
           OR EXISTS (SELECT 1 FROM chat.mentions x
@@ -334,7 +337,8 @@ BEGIN
                           AND x.seq > GREATEST(m.last_read_seq, m.history_from_seq, m.cleared_before_seq)
      WHERE m.employee_id = o.employee_id AND m.left_at IS NULL
        AND x.sender_id IS DISTINCT FROM o.employee_id
-       AND x.kind <> 'system' AND x.deleted_at IS NULL;
+       AND x.kind <> 'system' AND x.deleted_at IS NULL
+       AND chat._allowed(o.employee_id); -- locked out of chat: no number they could not clear
 
     v_out := v_out || jsonb_build_object(
       'id', o.id,

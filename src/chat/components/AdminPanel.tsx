@@ -7,13 +7,19 @@ import { refreshPeople, useChat } from '../lib/store'
 import type { ChatRole } from '../types'
 import { AccessTab } from './AccessTab'
 import { Avatar, Rich, Spinner } from './bits'
+import { AiTab } from './AiTab'
+import { FollowupsTab } from './FollowupsTab'
 import { HealthTab } from './HealthTab'
+import { SetupTab } from './SetupTab'
 import { t } from '../i18n'
 
-type Tab = 'overview' | 'access' | 'health' | 'roles' | 'groups' | 'private' | 'log'
+type Tab = 'overview' | 'access' | 'setup' | 'followups' | 'ai' | 'health' | 'roles' | 'groups' | 'private' | 'log'
 const TABS: { key: Tab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'access', label: 'Access' },
+  { key: 'setup', label: 'Phone setup' },
+  { key: 'followups', label: 'Reminders and tasks' },
+  { key: 'ai', label: 'Hagerstone AI' },
   { key: 'health', label: 'Health' },
   { key: 'roles', label: 'Roles' },
   { key: 'groups', label: 'Groups' },
@@ -59,10 +65,12 @@ const EXTRAS: { key: string; label: string; note: string; confirm?: string; onDo
 ]
 
 /** Superadmin tools: switch chat on/off, set who is admin, open any group, audit a private chat. */
-export function AdminPanel({ open, onClose, onOpenChat }: {
+export function AdminPanel({ open, onClose, onOpenChat, onOpenMessage }: {
   open: boolean
   onClose: () => void
   onOpenChat: (conversationId: string) => void
+  /** Go to one message in a chat (closes this panel). */
+  onOpenMessage: (conversationId: string, messageId: string) => void
 }) {
   const people = useChat((s) => s.people)
   const me = useChat((s) => s.me) ?? ''
@@ -128,7 +136,7 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-          {!data && <div className="flex justify-center py-10"><Spinner /></div>}
+          {!data && tab !== 'followups' && tab !== 'ai' && tab !== 'health' && <div className="flex justify-center py-10"><Spinner /></div>}
 
           {data && tab === 'overview' && (
             <div className="p-4 sm:p-5 space-y-6">
@@ -200,6 +208,10 @@ export function AdminPanel({ open, onClose, onOpenChat }: {
           )}
 
           {data && tab === 'access' && <AccessTab settings={data.settings} busy={busy} run={run} />}
+
+          {tab === 'followups' && <FollowupsTab />}
+          {tab === 'setup' && <SetupTab />}
+          {tab === 'ai' && <AiTab onOpenMessage={onOpenMessage} />}
 
           {tab === 'health' && <HealthTab />}
 

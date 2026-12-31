@@ -47,7 +47,7 @@ DO $$
 DECLARE j jsonb;
 BEGIN
   j := chat.access();
-  IF j <> '{"chat": true, "location": true}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: listed person access = %', j; END IF;
+  IF j <> '{"chat": true, "setup": false, "location": true}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: listed person access = %', j; END IF;
   IF chat.me() IS DISTINCT FROM current_setting('t.in')::uuid THEN RAISE EXCEPTION 'TEST FAILED: listed person not recognised'; END IF;
   PERFORM chat.bootstrap();
   PERFORM chat.list_conversations();
@@ -60,7 +60,7 @@ DO $$
 DECLARE j jsonb;
 BEGIN
   j := chat.access();
-  IF j <> '{"chat": false, "location": false}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: unlisted person access = %', j; END IF;
+  IF j <> '{"chat": false, "setup": false, "location": false}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: unlisted person access = %', j; END IF;
   IF chat.me() IS NOT NULL THEN RAISE EXCEPTION 'TEST FAILED: unlisted person recognised by chat'; END IF;
   RAISE NOTICE 'ok: a person not on the list is told chat and location are off (no error shown to them)';
 END $$;
@@ -151,7 +151,7 @@ DO $$ BEGIN
 END $$;
 SELECT pg_temp.act('out');
 DO $$ BEGIN
-  IF chat.access() <> '{"chat": true, "location": true}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: added person still locked out'; END IF;
+  IF chat.access() <> '{"chat": true, "setup": false, "location": true}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: added person still locked out'; END IF;
   IF jsonb_array_length(chat.get_messages(current_setting('t.dm')::uuid)) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED: added person does not see the earlier message';
   END IF;
@@ -173,7 +173,7 @@ RESET ROLE;
 UPDATE chat.settings SET value = 'false' WHERE key = 'location_enabled';
 SELECT pg_temp.act('out');
 DO $$ BEGIN
-  IF chat.access() <> '{"chat": true, "location": false}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: location switch ignored: %', chat.access(); END IF;
+  IF chat.access() <> '{"chat": true, "setup": false, "location": false}'::jsonb THEN RAISE EXCEPTION 'TEST FAILED: location switch ignored: %', chat.access(); END IF;
   RAISE NOTICE 'ok: with location switched off nobody is asked for location';
 END $$;
 RESET ROLE;

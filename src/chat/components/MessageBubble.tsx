@@ -1,10 +1,10 @@
 import { memo, useRef } from 'react'
 import { Ban, ChevronDown, Forward, Phone, PhoneMissed, Star } from 'lucide-react'
 import { callWords, colorFor, personName, previewText, splitBody, systemText, tickState, timeShort } from '../lib/format'
-import type { ActionMeta, CallMeta, Conversation, LinkMeta, Message, Person, TaskMeta } from '../types'
+import type { ActionMeta, AiMeta, CallMeta, Conversation, LinkMeta, Message, Person, TaskMeta } from '../types'
 import { AudioAttachment, FileAttachment, VisualAttachment } from './Attachments'
 import { Ticks } from './bits'
-import { AckBar, ActionButton, LinkCard, PollView, TaskChip } from './MessageExtras'
+import { AckBar, ActionButton, AiNote, LinkCard, PollView, TaskChip } from './MessageExtras'
 import { t } from '../i18n'
 
 const LONG_PRESS_MS = 450
@@ -64,7 +64,9 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
   const visual = !!att && (msg.kind === 'image' || msg.kind === 'video')
   /** A photo or video with no caption: the time is drawn on the picture itself. */
   const onPicture = visual && !msg.body
-  const meta = (msg.deleted ? {} : msg.meta) as { link?: LinkMeta; action?: ActionMeta; task?: TaskMeta; ack_reminder?: boolean }
+  const meta = (msg.deleted ? {} : msg.meta) as { link?: LinkMeta; action?: ActionMeta; task?: TaskMeta; ack_reminder?: boolean; ai?: AiMeta }
+  // an answer from Hagerstone AI that came from live checks of the data
+  const aiChecked = !!msg.bot && !!meta.ai && (meta.ai.checks ?? 0) > 0 && !meta.ai.failed
   const isMember = !!conv?.is_member
 
   return (
@@ -154,9 +156,10 @@ export const MessageBubble = memo(function MessageBubble({ msg, conv, people, me
           )}
           {meta.action && !!msg.bot && <ActionButton action={meta.action} />}
           {meta.task && <TaskChip task={meta.task} people={people} me={me} />}
+          {aiChecked && <AiNote checks={meta.ai?.checks ?? 0} />}
           {msg.acks != null && <AckBar msg={msg} me={me} canAck={isMember && !mine} onOpen={onAcks} />}
           {/* these sit below the text, so the time needs a line of its own */}
-          {(msg.kind === 'poll' || msg.kind === 'call' || (meta.action && !!msg.bot) || meta.task || msg.acks != null) && <span className="block h-4" />}
+          {(msg.kind === 'poll' || msg.kind === 'call' || (meta.action && !!msg.bot) || meta.task || aiChecked || msg.acks != null) && <span className="block h-4" />}
           </>
         )}
 

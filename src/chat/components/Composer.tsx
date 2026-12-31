@@ -17,8 +17,10 @@ const drafts = new Map<string, string>()
 const ALL: MentionCandidate = { id: '__all__', name: 'all' }
 const isTouch = () => window.matchMedia('(pointer: coarse)').matches
 
-export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onCancelEdit, onTyping, onSent, onFiles, onVoice, onPoll }: {
+export function Composer({ conv, plain, memberIds, replyTo, editing, onCancelReply, onCancelEdit, onTyping, onSent, onFiles, onVoice, onPoll }: {
   conv: Conversation
+  /** Text and voice only: no files, polls or scheduled messages (the Hagerstone AI chat). */
+  plain?: boolean
   /** Members of the group, for @mentions. Empty in a private chat. */
   memberIds: string[]
   replyTo: Message | null
@@ -244,7 +246,7 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
       {emojiOpen && <div className="mb-1.5"><EmojiPanel onPick={insertEmoji} /></div>}
 
       <div className="flex items-end gap-1.5">
-        {!editing && (
+        {!editing && !plain && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label={t('Attach')} title={t('Attach')} className="h-[42px] w-[42px] shrink-0 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5">
@@ -290,8 +292,8 @@ export function Composer({ conv, memberIds, replyTo, editing, onCancelReply, onC
             ref={ref}
             rows={1}
             value={text}
-            placeholder={t('Type a message')}
-            aria-label={t('Type a message')}
+            placeholder={plain ? t('Ask a question') : t('Type a message')}
+            aria-label={plain ? t('Ask a question') : t('Type a message')}
             onChange={(e) => {
               setText(e.target.value)
               setCaret(e.target.selectionStart)

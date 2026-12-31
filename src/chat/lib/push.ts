@@ -18,6 +18,8 @@ export interface DeviceState {
   platform: Platform
   /** running as the installed app (opened from the home screen) */
   installed: boolean
+  /** installed from this browser, but this is still the browser tab: open the app from the home screen */
+  justInstalled: boolean
   /** the browser offered an install prompt we can show (Android, desktop Chrome/Edge) */
   canInstall: boolean
   /** this browser can receive notifications at all */
@@ -35,6 +37,7 @@ interface InstallPromptEvent extends Event {
 }
 
 const SYNC_KEY = 'hs.chat.push'
+const INSTALLED_KEY = 'hs.chat.installed'
 
 function platform(): Platform {
   const ua = navigator.userAgent
@@ -48,6 +51,20 @@ function isInstalled(): boolean {
     window.matchMedia('(display-mode: standalone)').matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   )
+}
+
+function installedHere(): boolean {
+  try {
+    return localStorage.getItem(INSTALLED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+function rememberInstalled(yes: boolean): void {
+  try {
+    if (yes) localStorage.setItem(INSTALLED_KEY, '1')
+    else localStorage.removeItem(INSTALLED_KEY)
+  } catch { /* private mode */ }
 }
 
 function pushSupported(): boolean {
@@ -66,6 +83,7 @@ function read(): DeviceState {
   return {
     platform: p,
     installed,
+    justInstalled: !installed && !installEvent && installedHere(),
     canInstall: !!installEvent && !installed,
     supported,
     needsInstall: p === 'ios' && !installed,
@@ -123,10 +141,12 @@ export function initDevice(): void {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault() // we show our own "Install app" button
     installEvent = e as InstallPromptEvent
+    rememberInstalled(false) // the browser only offers this while the app is not on the phone
     refresh()
   })
   window.addEventListener('appinstalled', () => {
     installEvent = null
+    rememberInstalled(true)
     refresh()
   })
   window.matchMedia('(display-mode: standalone)').addEventListener('change', refresh)

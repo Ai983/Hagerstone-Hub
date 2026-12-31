@@ -302,7 +302,8 @@ test('an alert from the Hub arrives in a read-only "Hagerstone Bot" chat with a 
   await botRow.click()
   await expect(bubble(p2, text)).toBeVisible()
   await expect(bubble(p2, text)).toContainText('Finance')
-  await expect(bubble(p2, text).getByRole('link', { name: /Open in Hub/ })).toHaveAttribute('href', 'https://hub.hagerstone.com/dashboard')
+  // a link into the Hub opens inside the app (no reload), so the button points at the page itself
+  await expect(bubble(p2, text).getByRole('link', { name: /Open in Hub/ })).toHaveAttribute('href', '/dashboard')
   await expect(composer(p2)).toHaveCount(0)
   await expect(p2.getByText('You cannot reply in this chat')).toBeVisible()
   await p2.screenshot({ path: 'test-results/screens/work-bot-chat.png' })

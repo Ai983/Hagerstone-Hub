@@ -1,7 +1,8 @@
-import { AlertCircle, Bot, Check, CheckCheck, Clock, Megaphone, Users } from 'lucide-react'
+import { AlertCircle, Bot, Check, CheckCheck, Clock, Megaphone, Sparkles, Users } from 'lucide-react'
 import { useState } from 'react'
 import { colorFor, initials } from '../lib/format'
 import { useFileUrl } from '../lib/media'
+import { isAiChat } from '../lib/ai'
 import { useChat } from '../lib/store'
 import type { Conversation, TickState } from '../types'
 import { t } from '../i18n'
@@ -16,13 +17,15 @@ export function Rich({ text, vars }: { text: string; vars?: Record<string, strin
  * Round picture. A person's own photo if they set one (looked up by id), a group's photo
  * when `path` is given; otherwise initials for a person and an icon for a group.
  */
-export function Avatar({ id, name, size = 48, group, announce, bot, path }: {
+export function Avatar({ id, name, size = 48, group, announce, bot, ai, path }: {
   id: string | null | undefined
   name: string
   size?: number
   group?: boolean
   announce?: boolean
   bot?: boolean
+  /** the "Hagerstone AI" chat */
+  ai?: boolean
   /** a group's photo; a person's photo is found from their id */
   path?: string | null
 }) {
@@ -30,7 +33,7 @@ export function Avatar({ id, name, size = 48, group, announce, bot, path }: {
   const photo = path ?? own
   const { url } = useFileUrl(photo ?? '', !!photo)
   const [broken, setBroken] = useState<string | null>(null)
-  const Icon = bot ? Bot : announce ? Megaphone : Users
+  const Icon = ai ? Sparkles : bot ? Bot : announce ? Megaphone : Users
   if (photo && url && broken !== url) {
     return (
       <img
@@ -49,7 +52,7 @@ export function Avatar({ id, name, size = 48, group, announce, bot, path }: {
     <div
       aria-hidden
       className="rounded-full flex items-center justify-center text-white font-medium shrink-0 select-none"
-      style={{ width: size, height: size, background: bot ? '#008069' : group ? '#8696a0' : colorFor(id), fontSize: size * 0.38 }}
+      style={{ width: size, height: size, background: ai ? '#5b4bd6' : bot ? '#008069' : group ? '#8696a0' : colorFor(id), fontSize: size * 0.38 }}
     >
       {group ? <Icon size={size * 0.5} /> : initials(name)}
     </div>
@@ -65,6 +68,7 @@ export function ConversationAvatar({ conv, title, size }: { conv: Conversation; 
       group={conv.type === 'group'}
       announce={conv.origin === 'auto_company'}
       bot={conv.origin === 'bot'}
+      ai={isAiChat(conv)}
       path={conv.type === 'group' ? conv.avatar_path : undefined}
     />
   )

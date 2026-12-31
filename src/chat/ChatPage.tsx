@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Lock, MessageSquareText } from 'lucide-react'
 import { useAccess } from './access'
 import { CHAT_ENABLED } from './config'
@@ -10,8 +10,10 @@ import { ConversationView } from './components/ConversationView'
 import { DeviceSetup } from './components/DeviceSetup'
 import { InfoPanel } from './components/InfoPanel'
 import { NewChat } from './components/NewChat'
+import { SetupPage } from './components/SetupPage'
 import { ProfileDialog } from './components/ProfileDialog'
 import { StarredDialog } from './components/StarredDialog'
+import { TasksPanel } from './components/TasksPanel'
 import { Welcome } from './components/Welcome'
 import { useLang } from './i18n'
 import { useIsMobile } from './lib/hooks'
@@ -43,6 +45,10 @@ export default function ChatPage() {
   const lang = useLang()
   const access = useAccess()
   const [infoFor, setInfoFor] = useState<string | null>(null)
+  // "My tasks" is opened by the address (?tasks=open, or ?tasks=<task id>), so a button in a
+  // bot message, the card on a message and the phone's back button all work the same way.
+  const [params] = useSearchParams()
+  const tasksFocus = params.get('tasks')
   // keeps the chat exactly in the visible part of a phone screen, above the keyboard
   useEffect(() => holdViewport(), [])
   useEffect(() => keepTapsWorking(), [])
@@ -60,6 +66,19 @@ export default function ChatPage() {
     else navigate('/chat', { replace: true })
   }, [navigate, location.state])
 
+  const showTasks = useCallback((taskId: string | null, push: boolean) => {
+    const state = { ...(location.state as object | null), tasksPushed: push || !!(location.state as { tasksPushed?: boolean } | null)?.tasksPushed }
+    navigate({ search: `?tasks=${taskId ?? 'open'}` }, { replace: !push, state })
+  }, [navigate, location.state])
+
+  const closeTasks = useCallback(() => {
+    // opened from inside the app: going back closes it and leaves no extra step in the history
+    if ((location.state as { tasksPushed?: boolean } | null)?.tasksPushed) navigate(-1)
+    else navigate({ search: '' }, { replace: true, state: location.state })
+  }, [navigate, location.state])
+
+  // Chat is still locked for this person, but the phone can be made ready for it.
+  if (CHAT_ENABLED && access.known && !access.chat && access.setup) return <SetupPage />
   // Not built in, or not switched on for this person: there is no chat screen.
   if (!CHAT_ENABLED || (access.known && !access.chat)) return <Navigate to="/dashboard" replace />
   if (!access.known) return <div className="h-[100dvh] bg-[#f0f2f5]" />
@@ -89,6 +108,7 @@ export default function ChatPage() {
       onSetup={() => setSetupOpen(true)}
       onStarred={() => setStarredOpen(true)}
       onProfile={() => setProfileOpen(true)}
+      onTasks={() => showTasks(null, true)}
     />
   )
   const info = showInfo ? <InfoPanel id={id} onClose={() => setInfoFor(null)} onOpenChat={open} /> : null
@@ -117,7 +137,16 @@ export default function ChatPage() {
       )}
 
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} onOpened={open} />
-      <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} onOpenChat={open} />
+      <AdminPanel
+        open={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        onOpenChat={open}
+        onOpenMessage={(conversationId, messageId) => {
+          setAdminOpen(false)
+          setInfoFor(null)
+          navigate(`/chat/${conversationId}`, { replace: !!id, state: { fromList: true, jump: messageId } })
+        }}
+      />
       <DeviceSetup open={setupOpen} onClose={() => setSetupOpen(false)} />
       <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} />
       {starredOpen && (
@@ -125,6 +154,17 @@ export default function ChatPage() {
           onClose={() => setStarredOpen(false)}
           onOpen={(conversationId, messageId) => {
             setStarredOpen(false)
+            setInfoFor(null)
+            navigate(`/chat/${conversationId}`, { replace: !!id, state: { fromList: true, jump: messageId } })
+          }}
+        />
+      )}
+      {tasksFocus && (
+        <TasksPanel
+          focus={tasksFocus}
+          onFocus={(taskId) => showTasks(taskId, false)}
+          onClose={closeTasks}
+          onOpenMessage={(conversationId, messageId) => {
             setInfoFor(null)
             navigate(`/chat/${conversationId}`, { replace: !!id, state: { fromList: true, jump: messageId } })
           }}

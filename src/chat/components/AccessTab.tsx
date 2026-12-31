@@ -21,6 +21,7 @@ export function AccessTab({ settings, busy, run }: {
   const [query, setQuery] = useState('')
 
   const everyone = settings.access === 'everyone'
+  const current = everyone ? 'everyone' : settings.access === 'setup' ? 'setup' : 'pilot'
   const list = useMemo(
     () => (Array.isArray(settings.pilot_employees) ? settings.pilot_employees.filter((x): x is string => typeof x === 'string') : []),
     [settings.pilot_employees],
@@ -50,6 +51,11 @@ export function AccessTab({ settings, busy, run }: {
       note: 'Only the people listed below see chat and share location. For everyone else the Hub looks exactly as before.',
     },
     {
+      value: 'setup',
+      label: 'Chosen people, and phone setup for everyone',
+      note: 'Chat stays locked except for the people listed below. Everyone else gets one page in the Hub to install the app and turn on notifications. No messages and no location for them.',
+    },
+    {
       value: 'everyone',
       label: 'Everyone',
       note: 'All active staff see chat, and the Hub asks them for location.',
@@ -67,7 +73,7 @@ export function AccessTab({ settings, busy, run }: {
                 type="radio"
                 name="chat-access"
                 className="mt-1 accent-[#00a884]"
-                checked={(o.value === 'everyone') === everyone}
+                checked={o.value === current}
                 disabled={busy}
                 onChange={() => {
                   if (o.value === 'everyone') {
@@ -78,8 +84,8 @@ export function AccessTab({ settings, busy, run }: {
                     // The server refuses a list without the person changing it, so make sure of that first.
                     void run(async () => {
                       if (!list.includes(me)) await api.setSetting('pilot_employees', [...list, me])
-                      await api.setSetting('access', 'pilot')
-                    }, t('Chat is now limited to the chosen people'))
+                      await api.setSetting('access', o.value)
+                    }, o.value === 'setup' ? t('Phone setup is now open for everyone') : t('Chat is now limited to the chosen people'))
                   }
                 }}
               />

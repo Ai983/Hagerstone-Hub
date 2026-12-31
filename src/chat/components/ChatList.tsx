@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, AtSign, BellOff, BellRing, Languages, MessageSquarePlus, MoreVertical, Pin, Search, ShieldCheck, Smartphone, Star, UserRound, WifiOff, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { ArrowLeft, AtSign, BellOff, BellRing, ClipboardList, Languages, MessageSquarePlus, MoreVertical, Pin, Search, ShieldCheck, Smartphone, Sparkles, Star, UserRound, WifiOff, X } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import { setLang, useLang } from '../i18n'
+import { openAi, useAi } from '../lib/ai'
 import { api } from '../lib/api'
 import { conversationTitle, firstName, listTime, personName, previewText, systemText, tickState } from '../lib/format'
 import { dismissSetup, needsSetup, setupDismissed, useDevice } from '../lib/push'
 import { useChat } from '../lib/store'
+import { tasksWaitingForMe, useTasks } from '../lib/tasks'
 import type { Conversation, Message } from '../types'
 import { ConversationAvatar, IconButton, Spinner, Ticks } from './bits'
 import { t } from '../i18n'
@@ -18,7 +21,7 @@ function isMuted(c: Conversation): boolean {
   return !!c.muted_until && new Date(c.muted_until).getTime() > Date.now()
 }
 
-export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup, onStarred, onProfile }: {
+export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup, onStarred, onProfile, onTasks }: {
   activeId: string | null
   onOpen: (id: string) => void
   onNewChat: () => void
@@ -27,6 +30,7 @@ export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup
   onSetup: () => void
   onStarred: () => void
   onProfile: () => void
+  onTasks: () => void
 }) {
   const lang = useLang()
   const convs = useChat((s) => s.convs)
@@ -34,6 +38,13 @@ export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup
   const me = useChat((s) => s.me) ?? ''
   const role = useChat((s) => s.boot?.role)
   const connection = useChat((s) => s.connection)
+  const myTasks = useTasks((s) => s.mine)
+  const tasksWaiting = tasksWaitingForMe(myTasks, me)
+  // The tasks button is there for anyone who has a task, can give one, or once follow-ups are on.
+  const hasTasks = !!myTasks && (myTasks.enabled || myTasks.can_give || myTasks.tasks.length > 0)
+  // "Hagerstone AI": only for the people the server says have it
+  const ai = useAi()
+  const askAi = () => void openAi().then(onOpen, (e: Error) => toast.error(t(e.message)))
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const device = useDevice()
@@ -91,6 +102,19 @@ export function ChatList({ activeId, onOpen, onNewChat, onAdmin, onHome, onSetup
         <h1 className="text-[22px] font-bold text-[#111b21] flex-1">{t('Chats')}</h1>
         {role === 'superadmin' && (
           <IconButton label={t('Chat admin')} onClick={onAdmin}><ShieldCheck size={20} /></IconButton>
+        )}
+        {ai.allowed && (
+          <IconButton label={t('Hagerstone AI')} onClick={askAi}><Sparkles size={20} className="text-[#5b4bd6]" /></IconButton>
+        )}
+        {hasTasks && (
+          <span className="relative">
+            <IconButton label={t('My tasks')} onClick={onTasks}><ClipboardList size={20} /></IconButton>
+            {tasksWaiting > 0 && (
+              <span data-testid="tasks-badge" className="pointer-events-none absolute top-0.5 right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#d92d20] text-white text-[10.5px] font-medium flex items-center justify-center">
+                {tasksWaiting > 99 ? '99+' : tasksWaiting}
+              </span>
+            )}
+          </span>
         )}
         <IconButton label={t('Set up this device')} onClick={onSetup}><Smartphone size={20} /></IconButton>
         <IconButton label={t('New chat')} onClick={onNewChat}><MessageSquarePlus size={20} /></IconButton>

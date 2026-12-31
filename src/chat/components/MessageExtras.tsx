@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
-import { BarChart3, CheckCircle2, ClipboardCheck, ExternalLink, Link as LinkIcon } from 'lucide-react'
+import { BarChart3, CheckCircle2, ChevronRight, ClipboardCheck, Database, ExternalLink, Link as LinkIcon } from 'lucide-react'
 import { t } from '../i18n'
 import { firstName, personName } from '../lib/format'
 import { useFileUrl } from '../lib/media'
-import { ackMessage, votePoll } from '../lib/store'
+import { ackMessage, useChat, votePoll } from '../lib/store'
+import { PILL, taskPill, useTaskCard } from '../lib/tasks'
 import type { ActionMeta, LinkMeta, Message, Person, TaskMeta } from '../types'
 
 // The extra parts a message can carry besides its text: a poll, a link preview,
@@ -112,35 +113,87 @@ function hostOf(url: string): string {
   }
 }
 
-/** The button under a bot alert ("Open in Hub"). Only the server can put it there, and only for https. */
+const HUB_HOSTS = ['hub.hagerstone.com', 'hagerstone-hub.vercel.app']
+const ACTION_CLASS = 'mt-1.5 flex items-center justify-center gap-1.5 rounded-md border border-[#00a884] text-[#008069] text-[14px] font-medium h-9 px-3 no-underline hover:bg-[#00a884]/10'
+
+/**
+ * The button under a bot alert ("Open in Hub", "Open task"). Only the server can put it
+ * there, and only for https. A link into the Hub opens inside the app, with no reload;
+ * a task link opens the task on top of the chat that is on screen.
+ */
 export function ActionButton({ action }: { action: ActionMeta }) {
+  const location = useLocation()
   if (!/^https:\/\//i.test(action.url)) return null
-  const inHub = hostOf(action.url) === window.location.hostname
+  let url: URL
+  try {
+    url = new URL(action.url)
+  } catch {
+    return null
+  }
+  // (on a developer's computer the Hub's own links count as "this app" too)
+  const inHub = url.hostname === window.location.hostname || (import.meta.env.DEV && HUB_HOSTS.includes(url.hostname))
+  if (inHub) {
+    const task = url.pathname === '/chat' ? url.searchParams.get('tasks') : null
+    return task ? (
+      <Link to={{ search: `?tasks=${encodeURIComponent(task)}` }} state={{ ...(location.state as object | null), tasksPushed: true }} className={ACTION_CLASS}>
+        {t(action.label)} <ChevronRight size={15} />
+      </Link>
+    ) : (
+      <Link to={`${url.pathname}${url.search}${url.hash}`} className={ACTION_CLASS}>
+        {t(action.label)} <ChevronRight size={15} />
+      </Link>
+    )
+  }
   return (
-    <a
-      href={action.url}
-      target={inHub ? undefined : '_blank'}
-      rel="noopener noreferrer"
-      className="mt-1.5 flex items-center justify-center gap-1.5 rounded-md border border-[#00a884] text-[#008069] text-[14px] font-medium h-9 px-3 no-underline hover:bg-[#00a884]/10"
-    >
-      {action.label} <ExternalLink size={14} />
+    <a href={action.url} target="_blank" rel="noopener noreferrer" className={ACTION_CLASS}>
+      {t(action.label)} <ExternalLink size={14} />
     </a>
   )
 }
 
-/** "Task created" mark on a message that was turned into a Hub task. */
-export function TaskChip({ task, people, me }: { task: TaskMeta; people: Record<string, Person>; me: string }) {
-  const to = task.to ? (task.to === me ? t('you') : firstName(personName(people, task.to))) : null
+/** Under an answer from Hagerstone AI: how many times it looked in the live data for it. */
+export function AiNote({ checks }: { checks: number }) {
   return (
+    <span data-testid="ai-note" className="mt-1 flex items-center gap-1 text-[11.5px] text-[#667781]">
+      <Database size={12} className="shrink-0" />
+      {checks === 1 ? t('From 1 live check of the data') : t('From {n} live checks of the data', { n: checks })}
+    </span>
+  )
+}
+
+/**
+ * The task card on a message that was turned into a Hub task: who it is for and
+ * where it stands now (due, late, waiting for approval, done). The two people of
+ * the task and superadmins can tap it to open the task.
+ */
+export function TaskChip({ task, people, me }: { task: TaskMeta; people: Record<string, Person>; me: string }) {
+  const location = useLocation()
+  const live = useTaskCard(task.id)
+  const superadmin = useChat((s) => s.boot?.role === 'superadmin')
+  const to = task.to ? (task.to === me ? t('you') : firstName(personName(people, task.to))) : null
+  const pill = live ? taskPill(live, me) : null
+  const mayOpen = task.to === me || task.by === me || !!superadmin
+  const inner = (
+    <>
+      <ClipboardCheck size={15} className="shrink-0" />
+      <span className="flex-1 min-w-0 truncate">{to ? t('Task for {name}', { name: to }) : t('Task')}</span>
+      {pill && <span data-testid="task-status" className={`shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-medium ${PILL[pill.tone]}`}>{pill.text}</span>}
+      {mayOpen && <ChevronRight size={14} className="shrink-0 opacity-60" />}
+    </>
+  )
+  const cls = 'mt-1 flex items-center gap-1.5 rounded-md bg-[#fff8dc] border border-[#f1e2a6] text-[#54400a] text-[12.5px] px-2 py-1.5 no-underline min-w-[210px] max-w-[330px]'
+  return mayOpen ? (
     <Link
-      to="/delegation/my-day"
+      to={{ search: `?tasks=${task.id}` }}
+      state={{ ...(location.state as object | null), tasksPushed: true }}
       data-testid="task-chip"
       title={task.title}
-      className="mt-1 flex items-center gap-1.5 rounded-md bg-[#fff3c4] text-[#54400a] text-[12.5px] px-2 py-1 no-underline max-w-[330px]"
+      className={cls}
     >
-      <ClipboardCheck size={14} className="shrink-0" />
-      <span className="truncate">{to ? t('Task created for {name}', { name: to }) : t('Task created')}</span>
+      {inner}
     </Link>
+  ) : (
+    <div data-testid="task-chip" title={task.title} className={cls}>{inner}</div>
   )
 }
 

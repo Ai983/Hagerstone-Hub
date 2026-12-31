@@ -1,6 +1,7 @@
 import { supabase } from '../../lib/supabase'
 import type {
-  AckStatus, Bootstrap, Call, Conversation, GroupMember, Health, Message, MessageInfoRow, OutboxItem, Person, Reaction, Scheduled,
+  AckStatus, AdminAi, AdminAiReader, AdminReminders, AdminSetup, AdminTasks, AiStatus, Bootstrap, Call, Conversation, GroupMember, Health, Message, MessageInfoRow, MyTasks,
+  OutboxItem, Person, Reaction, Scheduled, Task, TaskCard,
 } from '../types'
 
 /**
@@ -149,6 +150,12 @@ export const api = {
   /** The login id and team of a colleague, for the Hub's task screen. */
   taskPerson: (employee: string) => rpc<{ uid: string; role: string }>('task_person', { p_employee: employee }),
   linkTask: (id: string, task: string) => rpc<Message>('link_task', { p_message: id, p_task: task }),
+  /** The tasks I must do and the ones I gave; everyone = every followed task (superadmin). */
+  myTasks: (everyone = false) => rpc<MyTasks>('my_tasks', { p_all: everyone }),
+  /** Status and due date of the tasks shown on messages. */
+  taskCards: (ids: string[]) => rpc<TaskCard[]>('task_cards', { p_ids: ids }),
+  /** Call right after a task was made, finished, approved or sent back: the other person is told at once. */
+  taskTouch: (id: string) => rpc<Task>('task_touch', { p_task: id }),
   /** Tell the server about a problem on this device (shown to superadmins in the health panel). Never throws. */
   reportError: (kind: string, detail?: string) =>
     rpc<null>('report_error', { p_kind: kind, p_detail: detail ?? null }).then(() => undefined, () => undefined),
@@ -166,6 +173,18 @@ export const api = {
   // superadmin
   adminHealth: () => rpc<Health>('admin_health'),
   adminOverview: () => rpc<AdminOverview>('admin_overview'),
+  adminReminders: () => rpc<AdminReminders>('admin_reminders'),
+  adminTasks: () => rpc<AdminTasks>('admin_tasks'),
+  /** Do I have "Hagerstone AI", and which chat is it. */
+  aiStatus: () => rpc<AiStatus>('ai_status'),
+  /** Opens my AI chat; the first time, the server creates it. Returns its id. */
+  aiOpen: () => rpc<string>('ai_open'),
+  adminAi: () => rpc<AdminAi>('admin_ai'),
+  adminAiReader: () => rpc<AdminAiReader>('admin_ai_reader'),
+  /** Say whether a note the AI made from a group chat was right. */
+  aiNoteMark: (id: number, status: 'right' | 'wrong' | 'new') => rpc<null>('ai_note_mark', { p_id: id, p_status: status }),
+  /** Sends a sample reminder to me, so I can see how it looks. */
+  reminderTest: (kind: 'punch_in' | 'punch_out') => rpc<Message>('reminder_test', { p_kind: kind }),
   setUserRole: (employee: string, role: 'superadmin' | 'admin' | 'member' | null) =>
     rpc<string>('set_user_role', { p_employee: employee, p_role: role }),
   setSetting: (key: string, value: unknown) => rpc<null>('set_setting', { p_key: key, p_value: value }),
@@ -176,6 +195,15 @@ export const api = {
 
   /** Records, with the time, that the person read the first-run notice. */
   acceptNotice: () => rpc<Bootstrap['profile']>('update_profile', { p_accept_notice: true }),
+
+  // ── phone setup (works before chat is open for this person) ──
+  setupInfo: () => rpc<{ employee_id: string; vapid_public_key: string | null }>('setup_info'),
+  setupReport: (r: { device: string; platform: string; brand: string | null; installed: boolean; permission: string; subscribed: boolean; test: 'yes' | 'no' | null; problem: string | null }) =>
+    rpc<null>('setup_report', {
+      p_device: r.device, p_platform: r.platform, p_brand: r.brand, p_installed: r.installed,
+      p_permission: r.permission, p_subscribed: r.subscribed, p_test: r.test, p_problem: r.problem,
+    }),
+  adminSetup: () => rpc<AdminSetup>('admin_setup'),
 
   // ── notifications on this device ──
   registerPush: (endpoint: string, p256dh: string, auth: string, userAgent: string) =>

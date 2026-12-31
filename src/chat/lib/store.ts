@@ -8,6 +8,8 @@ import { resetTyping } from './typing'
 import { abortUpload, prepareAvatar, rememberLocal, resetMedia, uploadAvatar, uploadFile, type Prepared } from './media'
 import { clearNotifications, syncPush } from './push'
 import { onCallEvent, startCalls, stopCalls, syncCalls } from './call'
+import { onTaskEvent, refreshTasks, resetTasks } from './tasks'
+import { refreshAi, resetAi } from './ai'
 import { t } from '../i18n'
 import {
   applyGapFill, applyIncoming, EMPTY_LIST, mergeMessages, removeMessage, replaceMessage, type MessageList,
@@ -136,6 +138,8 @@ export async function startChat(employeeId: string, authUserId: string): Promise
     void flush()
     void syncPush(employeeId, boot.vapid_public_key)
     startCalls(employeeId)
+    void refreshTasks()
+    void refreshAi()
     void api.starredIds().then((ids) => {
       if (gen === generation) set({ starred: Object.fromEntries(ids.map((id) => [id, true as const])) })
     }).catch(() => {})
@@ -149,6 +153,8 @@ export function stopChat(): void {
   generation++
   dropInbox()
   stopCalls()
+  resetTasks()
+  resetAi()
   resetTyping()
   resetMedia()
   authUid = null
@@ -173,7 +179,7 @@ export function retryStart(): void {
 
 // ── live connection ──────────────────────────────────────────────────────────
 
-const EVENTS = ['message', 'message_updated', 'message_hidden', 'reaction', 'receipt', 'read_self', 'conversation', 'scheduled', 'call'] as const
+const EVENTS = ['message', 'message_updated', 'message_hidden', 'reaction', 'receipt', 'read_self', 'conversation', 'scheduled', 'call', 'task'] as const
 
 /** Leaving a channel takes a moment; re-joining the same one before it has finished leaves it dead. */
 let closingInbox: Promise<unknown> | null = null
@@ -266,6 +272,10 @@ function handleEvent(event: (typeof EVENTS)[number], p: Record<string, unknown>)
     }
     case 'call':
       onCallEvent(p.call as Call)
+      break
+    case 'task':
+      // A task was finished, approved, sent back or cancelled.
+      onTaskEvent(String(p.id ?? ''))
       break
     case 'scheduled': {
       // One of my scheduled messages was just sent, or could not be.
@@ -362,6 +372,8 @@ export function resync(): Promise<void> {
       if (active && lists[active]) await refreshTail(active)
       void api.markDelivered().catch(() => {})
       void flush()
+      void refreshTasks()
+      void refreshAi()
       maybeMarkRead(active)
     } catch {
       /* still offline: the next reconnect or return to the screen tries again */

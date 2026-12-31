@@ -8,6 +8,7 @@ import { t } from './i18n'
 import { conversationTitle, personName, previewText } from './lib/format'
 import { useCall } from './lib/call'
 import { forgetPush, initDevice, setBadge } from './lib/push'
+import { startSetup, stopSetup, useDeviceReport, useSetupInfo } from './lib/setup'
 import { watchForNewVersion } from './lib/version'
 import { getChatState, onIncomingMessage, startChat, stopChat, totalUnread, useChat } from './lib/store'
 
@@ -49,7 +50,34 @@ export function ChatRuntime() {
 
 function Gate() {
   const access = useAccess()
-  return access.chat ? <Runtime /> : null
+  if (access.chat) return <Runtime />
+  return access.setup ? <SetupRuntime /> : null
+}
+
+/**
+ * Chat is still locked for this person, but the phone can be made ready (see SetupPage):
+ * install-as-app and notifications work, and nothing else starts. No connection, no messages.
+ */
+function SetupRuntime() {
+  const navigate = useNavigate()
+  const { me } = useSetupInfo()
+  useEffect(() => {
+    initDevice()
+    watchForNewVersion()
+    void startSetup()
+    return () => stopSetup()
+  }, [])
+  useDeviceReport(me)
+  useEffect(() => {
+    showTapped = (url) => navigate(url)
+    if (tappedChat) {
+      navigate(tappedChat)
+      tappedChat = null
+    }
+    return () => { showTapped = null }
+  }, [navigate])
+  useEffect(() => onBeforeSignOut(forgetPush), [])
+  return null
 }
 
 function Runtime() {
@@ -69,6 +97,7 @@ function Runtime() {
   }, [])
 
   const employeeId = employee?.id
+  useDeviceReport(status === 'ready' ? employeeId : null)
   const authUserId = employee?.auth_user_id
   useEffect(() => {
     if (status === 'ready' && employeeId && authUserId) void startChat(employeeId, authUserId)
