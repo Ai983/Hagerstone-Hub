@@ -1,4 +1,4 @@
-// Read-only view of one ESI record, in the three sections of the form. Used for
+// Read-only view of one ESI record, in the sections of the form. Used for
 // the supervisor's review step, their submitted copy, and the report detail.
 import { DOCUMENTS, GENDERS, MARITAL_STATUSES, RELATIONSHIPS, TEXT, bi, formatDate, type Bi, type DocType, type EsiFormData } from '../../lib/esiForm'
 import type { EsiRecord } from '../../lib/esi'
@@ -60,6 +60,12 @@ export function EsiDetails({ data, renderDocument }: {
           {photos('pan_front')}
           <Item name={TEXT.permanent_address} value={data.permanent_address} wide />
           <Item name={TEXT.current_address} value={data.current_address} wide />
+        </dl>
+      </Section>
+      <Section title={TEXT.uan_section}>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <Item name={TEXT.uan} value={data.uan} wide />
+          {photos('uan_screenshot')}
         </dl>
       </Section>
       <Section title={TEXT.bank}>

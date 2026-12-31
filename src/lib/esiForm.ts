@@ -46,6 +46,7 @@ export const TEXT = {
   ],
   labour_list: ['Labour list', 'श्रमिक सूची'],
   personal: ['Personal Details', 'व्यक्तिगत जानकारी'],
+  uan_section: ['UAN Details', 'यूएएन विवरण'],
   bank: ['Bank Details', 'बैंक विवरण'],
   family: ['Family Details', 'परिवार का विवरण'],
   first_name: ['First Name', 'पहला नाम'],
@@ -63,6 +64,7 @@ export const TEXT = {
   marital_status: ['Marital Status', 'वैवाहिक स्थिति'],
   aadhaar: ['Aadhaar Number', 'आधार नंबर'],
   pan: ['PAN Number', 'पैन नंबर'],
+  uan: ['UAN Number', 'यूएएन नंबर'],
   bank_account: ['Bank Account Number', 'बैंक खाता संख्या'],
   ifsc: ['IFSC Code', 'आईएफएससी कोड'],
   relationship: ['Relationship', 'संबंध'],
@@ -80,8 +82,8 @@ export const TEXT = {
   // Data-use notice. The wording needs the company's approval before release.
   notice_title: ["How the labourer's information is used", 'श्रमिक की जानकारी का उपयोग कैसे होता है'],
   notice_purpose: [
-    'Hagerstone collects these details, including Aadhaar, PAN, bank and family details, for ESI (Employees’ State Insurance) registration and the related records. Please explain this to the labourer before you fill in the form.',
-    'हैगरस्टोन यह जानकारी (आधार, पैन, बैंक और परिवार के विवरण सहित) ईएसआई (कर्मचारी राज्य बीमा) पंजीकरण और उससे जुड़े रिकॉर्ड के लिए लेता है। फ़ॉर्म भरने से पहले श्रमिक को यह ज़रूर बताएँ।',
+    'Hagerstone collects these details, including Aadhaar, PAN, UAN, bank and family details, for ESI (Employees’ State Insurance) registration and the related records. Please explain this to the labourer before you fill in the form.',
+    'हैगरस्टोन यह जानकारी (आधार, पैन, यूएएन, बैंक और परिवार के विवरण सहित) ईएसआई (कर्मचारी राज्य बीमा) पंजीकरण और उससे जुड़े रिकॉर्ड के लिए लेता है। फ़ॉर्म भरने से पहले श्रमिक को यह ज़रूर बताएँ।',
   ],
   notice_access: [
     'A submitted form can be seen by you, and seen and downloaded by ESI administrators and by people given ESI Access. When they open the details, download them or reopen the form, it is recorded.',
@@ -92,8 +94,8 @@ export const TEXT = {
     'किसी प्रश्न या सुधार के लिए एचआर या फ़ाइनेंस से संपर्क करें।',
   ],
   notice_documents: [
-    'You also upload photos of the labourer’s Aadhaar card, PAN card and bank passbook so that Finance can check these details. They are stored privately, can be opened only by you, ESI administrators and people given ESI Access, and each opening is recorded. They are not read by any automatic system.',
-    'आप श्रमिक के आधार कार्ड, पैन कार्ड और बैंक पासबुक की फोटो भी अपलोड करते हैं ताकि फ़ाइनेंस इन विवरणों की जाँच कर सके। इन्हें निजी रूप से रखा जाता है, केवल आप, ईएसआई एडमिन और ईएसआई एक्सेस वाले लोग खोल सकते हैं, और हर बार खोलना दर्ज होता है। कोई स्वचालित सिस्टम इन्हें नहीं पढ़ता।',
+    'You also upload photos of the labourer’s Aadhaar card, PAN card and bank passbook, and if you wish a UAN screenshot, so that Finance can check these details. They are stored privately, can be opened only by you, ESI administrators and people given ESI Access, and each opening is recorded. They are not read by any automatic system.',
+    'आप श्रमिक के आधार कार्ड, पैन कार्ड और बैंक पासबुक की फोटो, और चाहें तो यूएएन का स्क्रीनशॉट भी अपलोड करते हैं ताकि फ़ाइनेंस इन विवरणों की जाँच कर सके। इन्हें निजी रूप से रखा जाता है, केवल आप, ईएसआई एडमिन और ईएसआई एक्सेस वाले लोग खोल सकते हैं, और हर बार खोलना दर्ज होता है। कोई स्वचालित सिस्टम इन्हें नहीं पढ़ता।',
   ],
   take_photo: ['Take photo', 'फोटो खींचें'],
   choose_photo: ['Choose from gallery or computer', 'गैलरी या कंप्यूटर से चुनें'],
@@ -153,8 +155,10 @@ export const TEXT = {
   ],
 } as const satisfies Record<string, Bi>
 
-export const DOC_TYPES = ['aadhaar_front', 'aadhaar_back', 'pan_front', 'bank_passbook'] as const
+export const DOC_TYPES = ['aadhaar_front', 'aadhaar_back', 'pan_front', 'uan_screenshot', 'bank_passbook'] as const
 export type DocType = (typeof DOC_TYPES)[number]
+/** A form can be sent without these. */
+export const isOptionalDocument = (t: DocType) => t === 'uan_screenshot'
 /** Document id of each kind that has a file. */
 export type DocIds = Partial<Record<DocType, string>>
 
@@ -171,6 +175,10 @@ export const DOCUMENTS: Record<DocType, { name: Bi; hint: Bi }> = {
     name: ['PAN Card Front Photo', 'पैन कार्ड के आगे की फोटो'],
     hint: ['The whole card, clear and readable.', 'पूरा कार्ड, साफ़ और पढ़ने योग्य।'],
   },
+  uan_screenshot: {
+    name: ['UAN Screenshot', 'यूएएन स्क्रीनशॉट'],
+    hint: ["The page that shows the labourer's name and UAN number.", 'वह पेज जिस पर श्रमिक का नाम और यूएएन नंबर दिखे।'],
+  },
   bank_passbook: {
     name: ['Bank Passbook First Page Photo', 'बैंक पासबुक के पहले पेज की फोटो'],
     hint: [
@@ -180,9 +188,9 @@ export const DOCUMENTS: Record<DocType, { name: Bi; hint: Bi }> = {
   },
 }
 
-/** What stops the form going on: a photo that is missing, or whose latest choice failed. */
+/** What stops the form going on: a required photo that is missing, or any whose latest choice failed. */
 export const missingDocuments = (ids: DocIds, failed: Partial<Record<DocType, boolean>> = {}): EsiErrors =>
-  Object.fromEntries(DOC_TYPES.filter((t) => !ids[t] || failed[t]).map((t) => {
+  Object.fromEntries(DOC_TYPES.filter((t) => (!ids[t] && !isOptionalDocument(t)) || failed[t]).map((t) => {
     const [en, hi] = DOCUMENTS[t].name
     return [`document.${t}`, (failed[t]
       ? [`The ${en} did not upload. Try again or choose another photo`, `${hi} अपलोड नहीं हुई। फिर कोशिश करें या दूसरी फोटो चुनें`]
@@ -235,6 +243,7 @@ export interface EsiFormData {
   marital_status: string
   aadhaar: string
   pan: string
+  uan: string
   bank_account: string
   ifsc: string
   family: FamilyMember[]
@@ -247,12 +256,12 @@ export const emptyMember = (): FamilyMember => ({
 export const emptyForm = (): EsiFormData => ({
   first_name: '', middle_name: '', last_name: '', no_surname: false, date_of_joining: '', date_of_birth: '',
   mobile: '', permanent_address: '', current_address: '', same_address: false,
-  gender: '', marital_status: '', aadhaar: '', pan: '', bank_account: '', ifsc: '', family: [],
+  gender: '', marital_status: '', aadhaar: '', pan: '', uan: '', bank_account: '', ifsc: '', family: [],
 })
 
 export const toStandardDigits = (v: string) => v.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
 
-/** Aadhaar, mobile, account, PAN and IFSC: standard digits, no spaces or hyphens, upper case. */
+/** Aadhaar, mobile, account, PAN, UAN and IFSC: standard digits, no spaces or hyphens, upper case. */
 export const normaliseCode = (v: string) => toStandardDigits(v).replace(/[ \t-]/g, '').toUpperCase()
 
 // eslint-disable-next-line no-control-regex
@@ -279,6 +288,7 @@ export function normaliseForm(f: EsiFormData): EsiFormData {
     marital_status: f.marital_status,
     aadhaar: normaliseCode(f.aadhaar),
     pan: normaliseCode(f.pan),
+    uan: normaliseCode(f.uan),
     bank_account: normaliseCode(f.bank_account),
     ifsc: normaliseCode(f.ifsc),
     family: f.family.map((m) => ({
@@ -346,6 +356,8 @@ export function validateForm(f: EsiFormData, today = todayIst()): EsiErrors {
   need('aadhaar', /^[0-9]{12}$/.test(f.aadhaar), ['Aadhaar number must be 12 digits', 'आधार नंबर 12 अंकों का होना चाहिए'])
   need('pan', !!f.pan, ['Enter the PAN number', 'पैन नंबर दर्ज करें'])
   need('pan', /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(f.pan), ['PAN must look like ABCDE1234F', 'पैन ABCDE1234F जैसा होना चाहिए'])
+  need('uan', !!f.uan, ['Enter the UAN number', 'यूएएन नंबर दर्ज करें'])
+  need('uan', /^[0-9]{12}$/.test(f.uan), ['UAN number must be exactly 12 digits', 'यूएएन नंबर ठीक 12 अंकों का होना चाहिए'])
   need('bank_account', !!f.bank_account, ['Enter the bank account number', 'बैंक खाता नंबर दर्ज करें'])
   need('bank_account', /^[0-9]{1,40}$/.test(f.bank_account),
     ['Bank account number must contain digits only', 'बैंक खाता संख्या में केवल अंक होने चाहिए'])

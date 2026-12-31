@@ -24,7 +24,15 @@ const col = (header: string, value: Col['value'], kind: Kind = 'text', width = 1
 const fullName = (p?: { first_name: string; middle_name: string | null; last_name: string | null }) =>
   p && [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(' ')
 
-const LABOUR_COLUMNS: Col[] = [
+// A link to the Hub's own document page, never to storage: it carries no token,
+// and opening it needs a signed-in person who is still allowed.
+const documentColumn = (origin: string, header: string, type: DocType): Col =>
+  col(header, (r) => {
+    const id = r.documents?.[type]
+    return id ? `${origin}/esi/documents/${encodeURIComponent(id)}` : null
+  }, 'link', 18)
+
+const labourColumns = (origin: string): Col[] => [
   col('Supervisor Name', (r) => r.supervisor_name, 'text', 26),
   col('Labour Full Name', fullName, 'text', 32),
   col('Supervisor Employee Code', (r) => r.supervisor_code, 'code', 16),
@@ -35,6 +43,8 @@ const LABOUR_COLUMNS: Col[] = [
   col('Marital Status', (r) => label(MARITAL_STATUSES, r.marital_status), 'text', 15),
   col('Aadhaar Number', (r) => r.aadhaar, 'code', 18),
   col('PAN Number', (r) => r.pan, 'code', 14),
+  col('UAN Number', (r) => r.uan, 'code', 18),
+  documentColumn(origin, 'UAN Screenshot', 'uan_screenshot'),
   col('Permanent Address', (r) => r.permanent_address, 'long', 40),
   col('Current Address', (r) => r.current_address, 'long', 40),
   col('Bank Account Number', (r) => r.bank_account, 'code', 24),
@@ -51,14 +61,12 @@ const familyColumns = (i: number): Col[] => {
   ]
 }
 
-// A link to the Hub's own document page, never to storage: it carries no token,
-// and opening it needs a signed-in person who is still allowed.
-const documentColumns = (origin: string): Col[] =>
-  ([['Aadhaar Front', 'aadhaar_front'], ['Aadhaar Back', 'aadhaar_back'], ['PAN Card Front', 'pan_front'], ['Bank Passbook', 'bank_passbook']] as [string, DocType][])
-    .map(([header, type]) => col(header, (r) => {
-      const id = r.documents?.[type]
-      return id ? `${origin}/esi/documents/${encodeURIComponent(id)}` : null
-    }, 'link', 18))
+const documentColumns = (origin: string): Col[] => [
+  documentColumn(origin, 'Aadhaar Front', 'aadhaar_front'),
+  documentColumn(origin, 'Aadhaar Back', 'aadhaar_back'),
+  documentColumn(origin, 'PAN Card Front', 'pan_front'),
+  documentColumn(origin, 'Bank Passbook', 'bank_passbook'),
+]
 
 // Text is always written as a string cell, never as a formula, so a name such
 // as "=1+1" stays exactly that. A date cell is built from its own digits in
@@ -79,7 +87,7 @@ export async function buildEsiWorkbook(records: EsiRecord[], origin: string): Pr
   const { default: ExcelJS } = await import('exceljs')
   const maxFamily = records.reduce((n, r) => Math.max(n, r.family.length), 0)
   const columns = [
-    ...LABOUR_COLUMNS,
+    ...labourColumns(origin),
     ...Array.from({ length: maxFamily }, (_, i) => familyColumns(i)).flat(),
     ...documentColumns(origin),
   ]

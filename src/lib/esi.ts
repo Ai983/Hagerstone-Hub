@@ -30,7 +30,7 @@ export type EsiFormKind = 'labour' | 'self' | 'unconfirmed'
 export type EsiStatus = 'submitted' | 'reopened'
 
 /** One labourer's form. The supervisor is the Hub employee who sent it. */
-export interface EsiRecord extends Omit<EsiFormData, 'middle_name' | 'last_name' | 'pan' | 'bank_account' | 'ifsc' | 'family'> {
+export interface EsiRecord extends Omit<EsiFormData, 'middle_name' | 'last_name' | 'pan' | 'uan' | 'bank_account' | 'ifsc' | 'family'> {
   submission_id: string
   kind: EsiFormKind
   /** Sent before labour forms existed: only then may an ESI admin set `kind`. */
@@ -42,6 +42,8 @@ export interface EsiRecord extends Omit<EsiFormData, 'middle_name' | 'last_name'
   middle_name: string | null
   last_name: string | null
   pan: string | null
+  /** Empty on forms sent before the UAN was asked for. */
+  uan: string | null
   bank_account: string | null
   ifsc: string | null
   status: EsiStatus
@@ -112,9 +114,10 @@ export const fetchEsiAccess = () => call<EsiAccess>('esi_my_access')
 export const fetchMyLabour = () => call<EsiMyLabour>('esi_my_labour')
 /** One of the caller's own forms; `submission` is null for one not sent yet. */
 export const fetchMyEsiForm = (formId: string) => call<{ submission: EsiRecord | null }>('esi_my_form', { p_form_id: formId })
-export async function submitEsiForm(formId: string, requestId: string, data: EsiFormData): Promise<void> {
+/** `removeUanScreenshot` takes the submitted screenshot off a reopened form. */
+export async function submitEsiForm(formId: string, requestId: string, data: EsiFormData, removeUanScreenshot = false): Promise<void> {
   const r = await call<{ saved: boolean; field?: string; message?: string }>('esi_submit',
-    { p_form_id: formId, p_request_id: requestId, p_data: data })
+    { p_form_id: formId, p_request_id: requestId, p_data: removeUanScreenshot ? { ...data, remove_uan_screenshot: true } : data })
   // A refusal the server also had to log comes back as an answer, not an error.
   if (!r.saved) throw new EsiError({ message: r.message ?? '', code: 'P0001', details: r.field })
 }
