@@ -28,6 +28,13 @@ import { PublicAgeingReport } from './pages/PublicAgeingReport'
 import { SnagRoute } from './components/SnagRoute'
 import { SnagsPage } from './pages/snags/SnagsPage'
 import { SnagFormPage } from './pages/snags/SnagFormPage'
+import { DprRoute } from './components/DprRoute'
+import { DprReportsPage } from './pages/dpr/DprReportsPage'
+import { EsiRoute } from './components/EsiRoute'
+import { EsiFormPage } from './pages/esi/EsiFormPage'
+import { EsiLabourPage } from './pages/esi/EsiLabourPage'
+import { EsiReportsPage } from './pages/esi/EsiReportsPage'
+import { EsiDocumentPage } from './pages/esi/EsiDocumentPage'
 import { ChatRuntime } from './chat/ChatRuntime'
 import { LocationRuntime } from './location/LocationRuntime'
 
@@ -102,6 +109,36 @@ export default function App() {
           } />
           {/* Was a page of its own for a few hours; now part of Employee Management. */}
           <Route path="/admin/access" element={<Navigate to="/admin/employees" replace />} />
+
+          {/* DPR Management is now the DPR tab of Employee Management. */}
+          <Route path="/dpr" element={
+            <DprRoute mode="manage">
+              <Navigate to="/admin/employees?tab=dpr" replace />
+            </DprRoute>
+          } />
+          <Route path="/dpr/reports" element={
+            <DprRoute mode="reports">
+              <DprReportsPage />
+            </DprRoute>
+          } />
+
+          <Route path="/esi" element={
+            <EsiRoute mode="form">
+              <EsiLabourPage />
+            </EsiRoute>
+          } />
+          {/* Excel links. Signed-in only; the server decides who sees the file. */}
+          <Route path="/esi/form/:formId" element={
+            <EsiRoute mode="form">
+              <EsiFormPage />
+            </EsiRoute>
+          } />
+          <Route path="/esi/documents/:id" element={<EsiDocumentPage />} />
+          <Route path="/esi/reports" element={
+            <EsiRoute mode="reports">
+              <EsiReportsPage />
+            </EsiRoute>
+          } />
 
           <Route path="/delegation/my-day" element={
             <ProtectedRoute>

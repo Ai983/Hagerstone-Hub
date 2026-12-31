@@ -109,6 +109,7 @@ test.afterAll(async () => {
 })
 
 test('signing in on a browser that allows notifications registers the device by itself', async () => {
+  test.setTimeout(150_000) // Google's first registration in a brand-new Chrome took 35 s on 31 Dec 2026, without any of our code
   await page.goto('/login')
   await page.locator('#email').fill(TWO.email)
   await page.locator('#password').fill(env.CHAT_TEST_PASSWORD ?? '')
@@ -118,7 +119,7 @@ test('signing in on a browser that allows notifications registers the device by 
   await expect(page.locator('html[data-chat="online"]')).toBeAttached({ timeout: 20_000 })
 
   await expect
-    .poll(async () => (await admin<unknown[]>(`push_subscriptions?employee_id=eq.${TWO.id}&select=id`)).length, { timeout: 30_000 })
+    .poll(async () => (await admin<unknown[]>(`push_subscriptions?employee_id=eq.${TWO.id}&select=id`)).length, { timeout: 100_000 })
     .toBe(1)
   // nothing left to set up, so no reminder
   await expect(page.getByRole('region', { name: 'Notifications are off' })).toHaveCount(0)

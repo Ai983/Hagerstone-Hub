@@ -263,7 +263,7 @@ test('phone screens in Hindi: 320x568', async ({ browser }) => {
     const panel = page.getByRole('dialog')
     await expect(panel).toBeVisible()
     const count = await panel.getByRole('tab').count()
-    expect(count).toBe(7)
+    expect(count).toBe(10)
     for (let i = 0; i < count; i++) {
       const tab = panel.getByRole('tab').nth(i)
       await tab.click()
